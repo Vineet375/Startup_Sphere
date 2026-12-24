@@ -30,6 +30,7 @@
             </div>
             {% endfor %}
         </div>
-    </main>
+    {% include "_pagination.html" with page=jobs %}
+        </main>
 </div>
 {% endblock %}

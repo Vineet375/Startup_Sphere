@@ -26,3 +26,10 @@ env/
 
 # Collectstatic output
 staticfiles/
+
+.local-key
+*.sqlite3*
+.private/
+*.backup
+.env.*
+!.env.example

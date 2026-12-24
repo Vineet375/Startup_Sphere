@@ -11,16 +11,12 @@ from .forms import StartupForm, IdeaForm, FeedbackForm, MilestoneForm
 from .models import TeamMember, Document, DirectMessage
 from .forms import TeamMemberInviteForm, TeamMemberUpdateForm, DocumentForm
 
-def get_active_startup(user):
-    if hasattr(user, 'startup'):
-        return user.startup
-    team_member = user.startup_teams.filter(status='active').first()
-    if team_member:
-        return team_member.startup
-    return None
+from django.db import transaction
+from django.views.decorators.http import require_POST
+from django.db.models import Q, Sum, Count
+from django.core.paginator import Paginator
+from .access import get_active_startup, owned_startup, is_active_team_member, visible_startups
 
-def is_active_team_member(user, startup):
-    return TeamMember.objects.filter(startup=startup, user=user, status='active').exists()
 
 @login_required
 def startup_detail(request, startup_id=None):
@@ -33,7 +29,9 @@ def startup_detail(request, startup_id=None):
         if not (is_founder or is_mentor or is_admin or is_team):
             raise PermissionDenied("You do not have permission to view this startup.")
     else:
-        startup = get_active_startup(request.user)
+        startup = get_active_startup(request.user, request.session)
+        if not startup and request.user.role != 'founder':
+            return redirect('dashboard:home')
         if not startup:
             messages.info(request, "You haven't registered a startup yet.")
             return redirect('incubator:register_startup')
@@ -75,7 +73,11 @@ def startup_detail(request, startup_id=None):
     })
 
 @login_required
+@transaction.atomic
 def register_startup(request):
+    if request.user.role != 'founder':
+        raise PermissionDenied
+    User.objects.select_for_update().get(pk=request.user.pk)
     if hasattr(request.user, 'startup'):
         messages.info(request, "You have already registered a startup.")
         return redirect('incubator:startup_detail')
@@ -86,6 +88,7 @@ def register_startup(request):
             startup = form.save(commit=False)
             startup.founder = request.user
             startup.save()
+            request.session['workspace'] = startup.pk
             Activity.objects.create(
                 startup=startup,
                 user=request.user,
@@ -120,7 +123,7 @@ def startup_edit(request):
 
 @login_required
 def idea_list(request):
-    startup = get_active_startup(request.user)
+    startup = get_active_startup(request.user, request.session)
     if not startup:
         if request.user.role == 'founder':
             messages.info(request, "You must register a startup before managing ideas.")
@@ -154,6 +157,7 @@ def idea_detail(request, idea_id):
     })
 
 @login_required
+@transaction.atomic
 def idea_create(request):
     try:
         startup = request.user.startup
@@ -202,8 +206,10 @@ def idea_create(request):
     return render(request, 'incubator/idea_form.html', {'form': form, 'is_edit': False})
 
 @login_required
+@transaction.atomic
+@transaction.atomic
 def idea_edit(request, idea_id):
-    idea = get_object_or_404(Idea, id=idea_id, creator=request.user)
+    idea = get_object_or_404(Idea.objects.select_for_update(), id=idea_id, creator=request.user, startup__in=visible_startups(request.user))
     
     if idea.status != 'draft':
         messages.error(request, "You can only edit ideas that are in draft status.")
@@ -245,8 +251,10 @@ def idea_edit(request, idea_id):
     return render(request, 'incubator/idea_form.html', {'form': form, 'is_edit': True})
 
 @login_required
+@transaction.atomic
+@transaction.atomic
 def idea_submit(request, idea_id):
-    idea = get_object_or_404(Idea, id=idea_id, creator=request.user)
+    idea = get_object_or_404(Idea.objects.select_for_update(), id=idea_id, creator=request.user, startup__in=visible_startups(request.user))
     
     if idea.status != 'draft':
         messages.error(request, "This idea is already submitted.")
@@ -278,6 +286,7 @@ def idea_submit(request, idea_id):
     return render(request, 'incubator/idea_submit_confirm.html', {'idea': idea})
 
 @login_required
+@require_POST
 def add_feedback(request, idea_id):
     idea = get_object_or_404(Idea, id=idea_id)
     if request.user != idea.startup.mentor:
@@ -310,13 +319,17 @@ def add_feedback(request, idea_id):
     return redirect('incubator:idea_detail', idea_id=idea.id)
 
 @login_required
+@require_POST
+@transaction.atomic
+@transaction.atomic
 def mark_under_review(request, idea_id):
-    idea = get_object_or_404(Idea, id=idea_id)
+    idea = get_object_or_404(Idea.objects.select_for_update(), id=idea_id)
     if request.user != idea.startup.mentor and request.user.role != 'admin':
         raise PermissionDenied("You do not have permission to change review status.")
         
     if request.method == 'POST' and idea.status == 'submitted':
         idea.status = 'under_review'
+        idea.under_review_at = timezone.now()
         idea.save()
         Activity.objects.create(
             startup=idea.startup,
@@ -366,12 +379,10 @@ def milestone_create(request, startup_id):
                 link_url=reverse('incubator:startup_detail')
             )
             messages.success(request, "Milestone created successfully.")
-            return redirect('incubator:startup_detail_id', startup_id=startup.id) if request.user.role == 'mentor' else redirect('incubator:startup_detail')
+            return redirect('incubator:startup_detail_id', startup_id=startup.id) if request.user != startup.founder else redirect('incubator:startup_detail')
     
-    # Normally this would be a form page or modal, for now we will just use a basic template or fallback.
-    # To keep it simple, we will assume this is handled via a dedicated template if needed.
-    # For now, let's just render a form.
-    form = MilestoneForm()
+    else:
+        form = MilestoneForm()
     return render(request, 'incubator/milestone_form.html', {'form': form, 'startup': startup})
 
 @login_required
@@ -432,9 +443,10 @@ def milestone_update(request, milestone_id):
                     description=f'Milestone "{milestone.title}" was updated.'
                 )
             messages.success(request, "Milestone updated successfully.")
-            return redirect('incubator:startup_detail_id', startup_id=startup.id) if request.user.role == 'mentor' else redirect('incubator:startup_detail')
+            return redirect('incubator:startup_detail_id', startup_id=startup.id) if request.user != startup.founder else redirect('incubator:startup_detail')
             
-    form = MilestoneForm(instance=milestone)
+    else:
+        form = MilestoneForm(instance=milestone)
     if is_founder and not is_mentor_or_admin:
         # Founder can only see status dropdown
         for field_name in form.fields:
@@ -444,6 +456,7 @@ def milestone_update(request, milestone_id):
     return render(request, 'incubator/milestone_form.html', {'form': form, 'startup': startup})
 
 @login_required
+@require_POST
 def milestone_delete(request, milestone_id):
     milestone = get_object_or_404(Milestone, id=milestone_id)
     startup = milestone.startup
@@ -455,14 +468,15 @@ def milestone_delete(request, milestone_id):
         milestone.delete()
         messages.success(request, "Milestone deleted successfully.")
         
-    return redirect('incubator:startup_detail_id', startup_id=startup.id) if request.user.role == 'mentor' else redirect('incubator:startup_detail')
+    return redirect('incubator:startup_detail_id', startup_id=startup.id) if request.user != startup.founder else redirect('incubator:startup_detail')
 
 
 from django.views.decorators.http import require_POST
 
 @login_required
 def notification_list(request):
-    notifications = request.user.notifications.all()
+    notifications = request.user.notifications.select_related('actor')
+    notifications = Paginator(notifications, 24).get_page(request.GET.get('page'))
     return render(request, 'incubator/notification_list.html', {'notifications': notifications})
 
 @login_required
@@ -472,11 +486,6 @@ def notification_mark_read(request, notification_id):
     notification.is_read = True
     notification.save()
     
-    # After marking as read, optionally redirect to the link URL if provided in the form POST (as a next parameter)
-    # But for a simple AJAX or form submit, we might just redirect back to notifications page
-    next_url = request.POST.get('next')
-    if next_url:
-        return redirect(next_url)
     return redirect('incubator:notification_list')
 
 @login_required
@@ -488,6 +497,7 @@ def notification_mark_all_read(request):
 
 
 @login_required
+@require_POST
 def startup_update_status(request, startup_id):
     startup = get_object_or_404(Startup, id=startup_id)
     
@@ -508,76 +518,35 @@ def startup_update_status(request, startup_id):
 def team_list(request, startup_id=None):
     if startup_id:
         startup = get_object_or_404(Startup, id=startup_id)
-        if request.user != startup.mentor and request.user.role != 'admin':
-            raise PermissionDenied("Only the assigned mentor or an admin can view this startup's team via this URL.")
+        is_founder = (request.user == startup.founder)
+        is_mentor = (request.user == startup.mentor)
+        is_admin = (request.user.role == 'admin')
+        is_team = is_active_team_member(request.user, startup)
+        if not (is_founder or is_mentor or is_admin or is_team):
+            raise PermissionDenied("You do not have permission to view this startup's team.")
     else:
-        startup = get_active_startup(request.user)
+        startup = get_active_startup(request.user, request.session)
         if not startup:
             messages.info(request, "You must register a startup before managing a team.")
             return redirect('incubator:register_startup')
         
-    team_members = startup.team_members.all().order_by('status', '-created_at')
-    return render(request, 'incubator/team_list.html', {'startup': startup, 'team_members': team_members})
+    team_members = startup.team_members.select_related("user").order_by('status', '-created_at')
+    return render(request, 'incubator/team_list.html', {
+        'startup': startup, 'team_members': team_members,
+        'invite_url': request.session.pop('invite_url', None) if request.user == startup.founder else None
+    })
 
 @login_required
+@transaction.atomic
 def team_invite(request):
-    startup = get_active_startup(request.user)
+    startup = get_active_startup(request.user, request.session)
     if not startup or request.user != startup.founder:
         raise PermissionDenied("Only the founder can invite team members.")
         
-    if request.method == 'POST':
-        form = TeamMemberInviteForm(request.POST)
-        if form.is_valid():
-            email = form.cleaned_data['email']
-            
-            # Check duplicate
-            if startup.founder.email == email:
-                messages.error(request, "You cannot invite yourself.")
-                return redirect('incubator:team_list')
-                
-            from django.contrib.auth import get_user_model
-            User = get_user_model()
-            existing_user = User.objects.filter(email=email).first()
-            
-            if existing_user:
-                if TeamMember.objects.filter(startup=startup, user=existing_user).exists():
-                    messages.error(request, "This user is already on the team.")
-                    return redirect('incubator:team_list')
-            else:
-                if TeamMember.objects.filter(startup=startup, invited_email=email).exists():
-                    messages.error(request, "This email has already been invited.")
-                    return redirect('incubator:team_list')
-
-            team_member = form.save(commit=False)
-            team_member.startup = startup
-            
-            if existing_user:
-                team_member.user = existing_user
-                team_member.status = 'active'
-                team_member.joined_at = timezone.now()
-                team_member.save()
-                Activity.objects.create(startup=startup, user=request.user, activity_type='team_member_added', description=f'User {existing_user.username} was added to the team.')
-                Notification.objects.create(
-                    recipient=existing_user,
-                    actor=request.user,
-                    startup=startup,
-                    title="Added to Startup Team",
-                    message=f"You have been added to the team for {startup.name}.",
-                    notification_type='team_member_added',
-                    link_url=reverse('incubator:team_list')
-                )
-                messages.success(request, f"User {existing_user.username} successfully added to the team.")
-            else:
-                team_member.invited_email = email
-                team_member.status = 'pending'
-                team_member.save()
-                Activity.objects.create(startup=startup, user=request.user, activity_type='pending_invitation_created', description=f'Pending invitation created for {email}.')
-                messages.success(request, f"Invitation sent to {email}.")
-                
-            return redirect('incubator:team_list')
-    else:
-        form = TeamMemberInviteForm()
-        
+    form = TeamMemberInviteForm(request.POST or None)
+    if request.method == 'POST' and form.is_valid():
+        from .workflows import issue_invitation
+        return issue_invitation(request, startup, form)
     return render(request, 'incubator/team_invite.html', {'form': form})
 
 @login_required
@@ -597,10 +566,14 @@ def team_remove(request, member_id):
 def document_list(request, startup_id=None):
     if startup_id:
         startup = get_object_or_404(Startup, id=startup_id)
-        if request.user != startup.mentor and request.user.role != 'admin':
-            raise PermissionDenied("Only the assigned mentor or an admin can view this startup's documents via this URL.")
+        is_founder = (request.user == startup.founder)
+        is_mentor = (request.user == startup.mentor)
+        is_admin = (request.user.role == 'admin')
+        is_team = is_active_team_member(request.user, startup)
+        if not (is_founder or is_mentor or is_admin or is_team):
+            raise PermissionDenied("You do not have permission to view this startup's documents.")
     else:
-        startup = get_active_startup(request.user)
+        startup = get_active_startup(request.user, request.session)
         if not startup:
             messages.info(request, "You must register a startup before managing documents.")
             return redirect('incubator:register_startup')
@@ -613,8 +586,9 @@ def document_list(request, startup_id=None):
     return render(request, 'incubator/document_list.html', {'startup': startup, 'documents': documents, 'current_category': category})
 
 @login_required
+@transaction.atomic
 def document_upload(request):
-    startup = get_active_startup(request.user)
+    startup = get_active_startup(request.user, request.session)
     if not startup or request.user != startup.founder:
         raise PermissionDenied("Only the founder can upload documents.")
         
@@ -635,6 +609,7 @@ def document_upload(request):
 
 @login_required
 @require_POST
+@transaction.atomic
 def document_delete(request, document_id):
     document = get_object_or_404(Document, id=document_id)
     startup = document.startup
@@ -642,7 +617,6 @@ def document_delete(request, document_id):
         raise PermissionDenied("Only the founder can delete documents.")
         
     title = document.title
-    document.file.delete()
     document.delete()
     Activity.objects.create(startup=startup, user=request.user, activity_type='document_deleted', description=f'Document "{title}" was deleted.')
     messages.success(request, "Document deleted successfully.")
@@ -668,6 +642,7 @@ def team_member_edit(request, member_id):
     return render(request, 'incubator/team_member_edit.html', {'form': form, 'team_member': team_member})
 
 @login_required
+@transaction.atomic
 def document_edit(request, document_id):
     document = get_object_or_404(Document, id=document_id)
     startup = document.startup
@@ -675,15 +650,7 @@ def document_edit(request, document_id):
         raise PermissionDenied("Only the founder can edit documents.")
         
     if request.method == 'POST':
-        # We only update metadata, not the file itself in this simple edit
-        # To allow file update, we would pass request.FILES and use DocumentForm
-        # But wait, DocumentForm requires 'file', so we can use a subset or just use DocumentForm and make file not required for edit
-        # Let's check DocumentForm. 
         form = DocumentForm(request.POST, request.FILES, instance=document)
-        # file is required by default in ModelForm if it's required in model. We can make it optional for edits by tweaking the form instance or just defining a specific form.
-        # But wait, FileField is blank=False by default. We can bypass by making the field required=False dynamically.
-        form.fields['file'].required = False
-        
         if form.is_valid():
             form.save()
             Activity.objects.create(startup=startup, user=request.user, activity_type='document_updated', description=f'Document "{document.title}" was updated.')
@@ -719,6 +686,7 @@ def startup_directory(request):
     if status:
         startups = startups.filter(incubation_status=status)
         
+    startups = Paginator(startups, 24).get_page(request.GET.get('page'))
     return render(request, 'incubator/startup_directory.html', {
         'startups': startups,
         'q': q,
@@ -729,7 +697,9 @@ def startup_directory(request):
 @login_required
 def startup_public_profile(request, startup_id):
     startup = get_object_or_404(Startup, id=startup_id)
-    jobs = startup.job_postings.filter(status='published').order_by('-created_at')
+    jobs = startup.job_postings.filter(
+        Q(application_deadline__isnull=True) | Q(application_deadline__gte=timezone.localdate()),
+        status='published').order_by('-created_at')
     return render(request, 'incubator/startup_public_profile.html', {'startup': startup, 'jobs': jobs})
 
 @login_required
@@ -764,6 +734,7 @@ def evaluation_list(request, startup_id):
     })
 
 @login_required
+@transaction.atomic
 def evaluation_create(request, startup_id):
     startup = get_object_or_404(Startup, id=startup_id)
     
@@ -771,6 +742,7 @@ def evaluation_create(request, startup_id):
     if request.user != startup.mentor and request.user.role != 'admin':
         raise PermissionDenied("Only the assigned mentor or an admin can evaluate this startup.")
         
+    Startup.objects.select_for_update().get(pk=startup.pk)
     if Evaluation.objects.filter(startup=startup, evaluator=request.user).exists():
         messages.error(request, "You have already evaluated this startup. You can edit your existing evaluation.")
         return redirect('incubator:evaluation_list', startup_id=startup.id)
@@ -812,7 +784,7 @@ def evaluation_edit(request, evaluation_id):
     evaluation = get_object_or_404(Evaluation, id=evaluation_id)
     startup = evaluation.startup
     
-    if request.user != evaluation.evaluator and request.user.role != 'admin':
+    if request.user.role != 'admin' and (request.user != evaluation.evaluator or request.user != startup.mentor):
         raise PermissionDenied("You can only edit your own evaluations.")
         
     if request.method == 'POST':
@@ -853,6 +825,8 @@ def event_list(request):
     if status_filter:
         events = events.filter(status=status_filter)
         
+    if status_filter == 'upcoming':
+        events = events.filter(start_datetime__gt=now)
     if query:
         events = events.filter(Q(title__icontains=query) | Q(description__icontains=query))
         
@@ -860,6 +834,7 @@ def event_list(request):
     if request.user.is_authenticated:
         registered_event_ids = EventParticipation.objects.filter(participant=request.user, status='registered').values_list('event_id', flat=True)
         
+    events = Paginator(events, 24).get_page(request.GET.get('page'))
     return render(request, 'incubator/event_list.html', {
         'events': events,
         'registered_event_ids': registered_event_ids,
@@ -919,12 +894,14 @@ def event_edit(request, event_id):
     return render(request, 'incubator/event_form.html', {'form': form, 'title': 'Edit Event'})
 
 @login_required
+@require_POST
+@transaction.atomic
 def event_cancel(request, event_id):
     event = get_object_or_404(Event, id=event_id)
     if request.user.role != 'admin' and event.organizer != request.user:
         raise PermissionDenied
         
-    if request.method == 'POST':
+    if request.method == 'POST' and event.status != 'cancelled':
         event.status = 'cancelled'
         event.save()
         
@@ -942,15 +919,17 @@ def event_cancel(request, event_id):
     return redirect('incubator:event_detail', event_id=event.id)
 
 @login_required
+@require_POST
+@transaction.atomic
 def event_register(request, event_id):
-    event = get_object_or_404(Event, id=event_id)
+    event = get_object_or_404(Event.objects.select_for_update(), id=event_id)
     
-    if event.status != 'upcoming':
+    if event.status != 'upcoming' or event.start_datetime <= timezone.now():
         messages.error(request, 'You can only register for upcoming events.')
         return redirect('incubator:event_detail', event_id=event.id)
         
     current_participants = event.participations.filter(status='registered').count()
-    if event.capacity and current_participants >= event.capacity:
+    if event.capacity is not None and current_participants >= event.capacity:
         messages.error(request, 'This event is already full.')
         return redirect('incubator:event_detail', event_id=event.id)
         
@@ -980,11 +959,12 @@ def event_register(request, event_id):
     return redirect('incubator:event_detail', event_id=event.id)
 
 @login_required
+@require_POST
 def event_unregister(request, event_id):
     event = get_object_or_404(Event, id=event_id)
     participation = get_object_or_404(EventParticipation, event=event, participant=request.user)
     
-    if request.method == 'POST':
+    if request.method == 'POST' and participation.status == 'registered':
         participation.status = 'cancelled'
         participation.save()
         messages.success(request, 'Your registration has been cancelled.')
@@ -1001,13 +981,14 @@ def event_participants(request, event_id):
     return render(request, 'incubator/event_participants.html', {'event': event, 'participants': participants})
 
 @login_required
+@require_POST
 def event_mark_attendance(request, event_id, participation_id):
     event = get_object_or_404(Event, id=event_id)
     if request.user.role != 'admin' and event.organizer != request.user:
         raise PermissionDenied
         
     participation = get_object_or_404(EventParticipation, id=participation_id, event=event)
-    if request.method == 'POST':
+    if request.method == 'POST' and participation.status == 'registered' and event.status != 'cancelled':
         participation.status = 'attended'
         participation.attended_at = timezone.now()
         participation.save()
@@ -1029,13 +1010,14 @@ def collaboration_directory(request):
     return render(request, 'incubator/collaboration_directory.html', {'users': users, 'query': query})
 
 @login_required
+@transaction.atomic
 def collaboration_request_create(request, recipient_id):
-    recipient = get_object_or_404(User, id=recipient_id)
+    recipient = get_object_or_404(User.objects.select_for_update(), id=recipient_id, is_active=True)
     if recipient == request.user:
         messages.error(request, "You cannot send a collaboration request to yourself.")
         return redirect('incubator:collaboration_directory')
         
-    requester_startup = get_active_startup(request.user)
+    requester_startup = get_active_startup(request.user, request.session)
     recipient_startup = get_active_startup(recipient)
         
     # Check duplicate
@@ -1087,17 +1069,20 @@ def messages_list(request):
         status='accepted'
     ).order_by('-updated_at')
     
+    active_collabs = active_collabs.select_related('requester','recipient').annotate(
+        message_count=Count('messages'))
     return render(request, 'incubator/messages_list.html', {'active_collabs': active_collabs})
 
 @login_required
+@transaction.atomic
 def collaboration_detail(request, request_id):
     collab = get_object_or_404(CollaborationRequest, id=request_id)
-    if request.user not in [collab.requester, collab.recipient] and request.user.role != 'admin':
+    if request.user not in [collab.requester, collab.recipient]:
         raise PermissionDenied
         
     if request.method == 'POST' and collab.status == 'accepted':
         content = request.POST.get('content', '').strip()
-        if content:
+        if content and len(content) <= 4000:
             DirectMessage.objects.create(
                 collaboration=collab,
                 sender=request.user,
@@ -1120,15 +1105,20 @@ def collaboration_detail(request, request_id):
     # Mark messages as read
     collab.messages.exclude(sender=request.user).update(is_read=True)
     
-    return render(request, 'incubator/collaboration_detail.html', {'collab': collab})
+    pages = Paginator(collab.messages.select_related('sender'), 50)
+    return render(request, 'incubator/collaboration_detail.html', {
+        'collab': collab, 'chat_messages': pages.get_page(request.GET.get('page', pages.num_pages))
+    })
 
 @login_required
+@require_POST
+@transaction.atomic
 def collaboration_accept(request, request_id):
-    collab = get_object_or_404(CollaborationRequest, id=request_id)
+    collab = get_object_or_404(CollaborationRequest.objects.select_for_update(), id=request_id)
     if request.user != collab.recipient:
         raise PermissionDenied
         
-    if request.method == 'POST':
+    if request.method == 'POST' and collab.status == 'pending':
         collab.status = 'accepted'
         collab.responded_at = timezone.now()
         collab.save()
@@ -1145,12 +1135,14 @@ def collaboration_accept(request, request_id):
     return redirect('incubator:collaboration_detail', request_id=collab.id)
 
 @login_required
+@require_POST
+@transaction.atomic
 def collaboration_reject(request, request_id):
-    collab = get_object_or_404(CollaborationRequest, id=request_id)
+    collab = get_object_or_404(CollaborationRequest.objects.select_for_update(), id=request_id)
     if request.user != collab.recipient:
         raise PermissionDenied
         
-    if request.method == 'POST':
+    if request.method == 'POST' and collab.status == 'pending':
         collab.status = 'rejected'
         collab.responded_at = timezone.now()
         collab.save()
@@ -1167,12 +1159,14 @@ def collaboration_reject(request, request_id):
     return redirect('incubator:collaboration_detail', request_id=collab.id)
 
 @login_required
+@require_POST
+@transaction.atomic
 def collaboration_cancel(request, request_id):
-    collab = get_object_or_404(CollaborationRequest, id=request_id)
+    collab = get_object_or_404(CollaborationRequest.objects.select_for_update(), id=request_id)
     if request.user != collab.requester:
         raise PermissionDenied
         
-    if request.method == 'POST':
+    if request.method == 'POST' and collab.status == 'pending':
         collab.status = 'cancelled'
         collab.save()
         messages.success(request, 'Request cancelled.')
@@ -1190,7 +1184,7 @@ def investor_profile_edit(request):
     if request.user.role != 'investor':
         raise PermissionDenied
 
-    profile, created = InvestorProfile.objects.get_or_create(user=request.user)
+    profile = InvestorProfile.objects.filter(user=request.user).first() or InvestorProfile(user=request.user)
     if request.method == 'POST':
         form = InvestorProfileForm(request.POST, instance=profile)
         if form.is_valid():
@@ -1204,7 +1198,10 @@ def investor_profile_edit(request):
 @login_required
 def investor_profile_detail(request, user_id):
     investor_user = get_object_or_404(User, id=user_id, role='investor')
-    profile = get_object_or_404(InvestorProfile, user=investor_user)
+    profile = InvestorProfile.objects.filter(user=investor_user).first()
+    if not profile:
+        messages.info(request, 'This investor has not published a profile yet.')
+        return redirect('incubator:investor_directory')
     return render(request, 'incubator/investor_profile_detail.html', {'profile': profile})
 
 @login_required
@@ -1224,6 +1221,7 @@ def investor_directory(request):
     if investor_type:
         profiles = profiles.filter(investor_type=investor_type)
         
+    profiles = Paginator(profiles, 24).get_page(request.GET.get('page'))
     return render(request, 'incubator/investor_directory.html', {'profiles': profiles, 'query': query, 'investor_type': investor_type})
 
 
@@ -1232,17 +1230,21 @@ def investor_directory(request):
 @login_required
 def funding_round_list(request):
     if request.user.role == 'founder':
-        startup = get_active_startup(request.user)
+        startup = owned_startup(request.user)
         if not startup:
-            messages.warning(request, "Register a startup first.")
-            return redirect('dashboard:home')
+            messages.warning(request, 'Register a startup first.')
+            return redirect('incubator:register_startup')
         rounds = FundingRound.objects.filter(startup=startup).order_by('-created_at')
         is_founder = True
-    else:
-        # Investor view: open rounds
-        rounds = FundingRound.objects.filter(status='open').order_by('-created_at')
+    elif request.user.role == 'mentor':
+        rounds = FundingRound.objects.filter(startup__mentor=request.user).select_related('startup')
+        is_founder = False
+    elif request.user.role in ('admin', 'investor'):
+        rounds = FundingRound.objects.filter(status='open', opening_date__lte=timezone.localdate(), closing_date__gte=timezone.localdate()).select_related('startup').order_by('-created_at')
         is_founder = False
         
+    else:
+        raise PermissionDenied
     return render(request, 'incubator/funding_round_list.html', {'rounds': rounds, 'is_founder': is_founder})
 
 @login_required
@@ -1251,16 +1253,11 @@ def funding_round_detail(request, round_id):
     startup = funding_round.startup
     
     is_owner = (request.user.role == 'founder' and startup.founder == request.user)
-    has_access = is_owner or request.user.role in ['admin', 'investor']
-    
-    if request.user.role == 'mentor':
-        has_access = startup in request.user.mentored_startups.all()
-    if request.user.role == 'team_member':
-        has_access = startup == get_active_startup(request.user)
-        
-    if not has_access:
+    can_invest = request.user.role == 'investor' and (
+        funding_round.status == 'open' or funding_round.applications.filter(investor=request.user).exists())
+    if not (is_owner or request.user.role == 'admin' or can_invest or request.user == startup.mentor):
         raise PermissionDenied
-        
+
     applications = []
     has_applied = False
     my_application = None
@@ -1274,6 +1271,8 @@ def funding_round_detail(request, round_id):
             
     return render(request, 'incubator/funding_round_detail.html', {
         'round': funding_round,
+        'decks': startup.documents.filter(category='pitch_deck', share_with_investors=True)
+                 if request.user.role == 'investor' and funding_round.status == 'open' else [],
         'applications': applications,
         'is_owner': is_owner,
         'has_applied': has_applied,
@@ -1284,7 +1283,7 @@ def funding_round_detail(request, round_id):
 def funding_round_create(request):
     if request.user.role != 'founder':
         raise PermissionDenied
-    startup = get_active_startup(request.user)
+    startup = owned_startup(request.user)
     if not startup or startup.founder != request.user:
         raise PermissionDenied
         
@@ -1326,12 +1325,13 @@ def funding_round_edit(request, round_id):
 # ----------------- FUNDING APPLICATIONS -----------------
 
 @login_required
+@transaction.atomic
 def funding_application_create(request, round_id):
     if request.user.role != 'investor':
         raise PermissionDenied
         
-    funding_round = get_object_or_404(FundingRound, id=round_id)
-    if funding_round.status != 'open':
+    funding_round = get_object_or_404(FundingRound.objects.select_for_update(), id=round_id)
+    if funding_round.status != 'open' or not funding_round.opening_date <= timezone.localdate() <= funding_round.closing_date:
         messages.error(request, "This funding round is not open for applications.")
         return redirect('incubator:funding_round_detail', round_id=funding_round.id)
         
@@ -1340,7 +1340,7 @@ def funding_application_create(request, round_id):
         return redirect('incubator:funding_round_detail', round_id=funding_round.id)
 
     if request.method == 'POST':
-        form = FundingApplicationForm(request.POST)
+        form = FundingApplicationForm(request.POST, minimum=funding_round.minimum_amount)
         if form.is_valid():
             app = form.save(commit=False)
             app.funding_round = funding_round
@@ -1360,14 +1360,17 @@ def funding_application_create(request, round_id):
             messages.success(request, 'Application submitted successfully.')
             return redirect('incubator:funding_round_detail', round_id=funding_round.id)
     else:
-        form = FundingApplicationForm()
+        form = FundingApplicationForm(minimum=funding_round.minimum_amount)
     return render(request, 'incubator/funding_application_form.html', {'form': form, 'round': funding_round})
 
 
 @login_required
 def funding_application_list(request):
     if request.user.role == 'founder':
-        startup = get_active_startup(request.user)
+        startup = owned_startup(request.user)
+        if not startup:
+            messages.info(request, 'Register your own startup first.')
+            return redirect('incubator:register_startup')
         applications = FundingApplication.objects.filter(funding_round__startup=startup).order_by('-created_at')
     elif request.user.role == 'investor':
         applications = FundingApplication.objects.filter(investor=request.user).order_by('-created_at')
@@ -1377,8 +1380,10 @@ def funding_application_list(request):
     return render(request, 'incubator/funding_application_list.html', {'applications': applications})
 
 @login_required
+@transaction.atomic
 def funding_application_detail(request, app_id):
-    app = get_object_or_404(FundingApplication, id=app_id)
+    app = get_object_or_404(FundingApplication.objects.select_for_update(), id=app_id)
+    app.funding_round = FundingRound.objects.select_for_update().get(pk=app.funding_round_id)
     is_owner = (request.user.role == 'founder' and app.funding_round.startup.founder == request.user)
     is_investor = (request.user == app.investor)
     
@@ -1390,7 +1395,7 @@ def funding_application_detail(request, app_id):
     if request.method == 'POST' and is_owner:
         new_status = request.POST.get('status')
         old_status = app.status
-        if new_status in dict(FundingApplication.STATUS_CHOICES).keys() and new_status != old_status:
+        if old_status != 'withdrawn' and new_status in ('accepted', 'reviewing', 'rejected') and new_status != old_status:
             app.status = new_status
             app.responded_at = timezone.now()
             app.save()
@@ -1422,8 +1427,11 @@ def funding_application_detail(request, app_id):
     return render(request, 'incubator/funding_application_detail.html', {'app': app, 'meetings': meetings, 'is_owner': is_owner, 'is_investor': is_investor})
 
 @login_required
+@require_POST
+@transaction.atomic
 def funding_application_withdraw(request, app_id):
-    app = get_object_or_404(FundingApplication, id=app_id)
+    app = get_object_or_404(FundingApplication.objects.select_for_update(), id=app_id)
+    app.funding_round = FundingRound.objects.select_for_update().get(pk=app.funding_round_id)
     if request.user != app.investor:
         raise PermissionDenied
     if request.method == 'POST':
@@ -1444,11 +1452,14 @@ def funding_application_withdraw(request, app_id):
 # ----------------- INVESTOR MEETINGS -----------------
 
 @login_required
+@transaction.atomic
 def investor_meeting_create(request, app_id):
     app = get_object_or_404(FundingApplication, id=app_id)
     if request.user.role != 'founder' or app.funding_round.startup.founder != request.user:
         raise PermissionDenied
         
+    if app.status in ('withdrawn', 'rejected'):
+        raise PermissionDenied
     if request.method == 'POST':
         form = InvestorMeetingForm(request.POST)
         if form.is_valid():
@@ -1484,7 +1495,7 @@ def investor_meeting_detail(request, meeting_id):
         
     if request.method == 'POST' and is_owner:
         action = request.POST.get('action')
-        if action in ['completed', 'cancelled']:
+        if action in ['completed', 'cancelled'] and meeting.status == 'scheduled':
             meeting.status = action
             meeting.save()
             if action == 'cancelled':
@@ -1508,13 +1519,17 @@ def investor_meeting_detail(request, meeting_id):
 @login_required
 def job_posting_list(request):
     if request.user.role == 'founder':
-        startup = get_active_startup(request.user)
+        startup = owned_startup(request.user)
+        if not startup:
+            messages.info(request, 'Register your own startup first.')
+            return redirect('incubator:register_startup')
         jobs = JobPosting.objects.filter(startup=startup).order_by('-created_at')
         is_founder = True
     else:
         # Public directory
         return redirect('incubator:job_directory')
         
+    jobs = Paginator(jobs, 24).get_page(request.GET.get('page'))
     return render(request, 'incubator/job_posting_list.html', {'jobs': jobs, 'is_founder': is_founder})
 
 @login_required
@@ -1523,7 +1538,7 @@ def job_directory(request):
     emp_type = request.GET.get('employment_type', '')
     exp_level = request.GET.get('experience_level', '')
     
-    jobs = JobPosting.objects.filter(status='published').order_by('-created_at')
+    jobs = JobPosting.objects.filter(Q(application_deadline__isnull=True) | Q(application_deadline__gte=timezone.localdate()), status='published').select_related('startup').order_by('-created_at')
     
     if query:
         jobs = jobs.filter(Q(title__icontains=query) | Q(description__icontains=query) | Q(startup__name__icontains=query))
@@ -1532,6 +1547,7 @@ def job_directory(request):
     if exp_level:
         jobs = jobs.filter(experience_level=exp_level)
         
+    jobs = Paginator(jobs, 24).get_page(request.GET.get('page'))
     return render(request, 'incubator/job_directory.html', {'jobs': jobs, 'query': query, 'emp_type': emp_type, 'exp_level': exp_level})
 
 @login_required
@@ -1540,18 +1556,12 @@ def job_posting_detail(request, job_id):
     startup = job.startup
     
     is_owner = (request.user.role == 'founder' and startup.founder == request.user)
-    has_access = is_owner or request.user.role in ['admin', 'applicant']
-    
-    if request.user.role == 'mentor':
-        has_access = startup in request.user.mentored_startups.all()
-    if request.user.role == 'team_member':
-        has_access = startup == get_active_startup(request.user)
-    if request.user.role == 'investor' and job.status == 'published':
-        has_access = True
-        
-    if not has_access and job.status != 'published':
+    if job.status != 'published' and not (
+        is_owner or request.user.role == 'admin' or request.user == startup.mentor
+        or job.applications.filter(applicant=request.user).exists()
+    ):
         raise PermissionDenied
-        
+
     applications = []
     my_application = None
     if is_owner or request.user.role == 'admin':
@@ -1567,7 +1577,10 @@ def job_posting_detail(request, job_id):
 def job_posting_create(request):
     if request.user.role != 'founder':
         raise PermissionDenied
-    startup = get_active_startup(request.user)
+    startup = owned_startup(request.user)
+    if not startup:
+        messages.info(request, 'Register your own startup first.')
+        return redirect('incubator:register_startup')
     
     if request.method == 'POST':
         form = JobPostingForm(request.POST)
@@ -1609,13 +1622,14 @@ def job_posting_edit(request, job_id):
 # ----------------- JOB APPLICATIONS -----------------
 
 @login_required
+@transaction.atomic
 def job_application_create(request, job_id):
     if request.user.role != 'applicant':
         messages.error(request, "Only applicants can apply for jobs.")
         return redirect('incubator:job_posting_detail', job_id=job_id)
         
-    job = get_object_or_404(JobPosting, id=job_id)
-    if job.status != 'published':
+    job = get_object_or_404(JobPosting.objects.select_for_update(), id=job_id)
+    if job.status != 'published' or (job.application_deadline and job.application_deadline < timezone.localdate()):
         messages.error(request, "This job is not accepting applications.")
         return redirect('incubator:job_posting_detail', job_id=job.id)
         
@@ -1651,7 +1665,10 @@ def job_application_create(request, job_id):
 @login_required
 def job_application_list(request):
     if request.user.role == 'founder':
-        startup = get_active_startup(request.user)
+        startup = owned_startup(request.user)
+        if not startup:
+            messages.info(request, 'Register your own startup first.')
+            return redirect('incubator:register_startup')
         applications = JobApplication.objects.filter(job__startup=startup).order_by('-applied_at')
     elif request.user.role == 'applicant':
         applications = JobApplication.objects.filter(applicant=request.user).order_by('-applied_at')
@@ -1661,8 +1678,9 @@ def job_application_list(request):
     return render(request, 'incubator/job_application_list.html', {'applications': applications})
 
 @login_required
+@transaction.atomic
 def job_application_detail(request, app_id):
-    app = get_object_or_404(JobApplication, id=app_id)
+    app = get_object_or_404(JobApplication.objects.select_for_update(), id=app_id)
     is_owner = (request.user.role == 'founder' and app.job.startup.founder == request.user)
     is_applicant = (request.user == app.applicant)
     
@@ -1671,23 +1689,38 @@ def job_application_detail(request, app_id):
         
     interviews = app.interviews.all().order_by('-scheduled_at')
     
+    if request.method == 'POST' and is_applicant and request.POST.get('status') == 'withdrawn':
+        if app.status not in ('withdrawn', 'hired', 'rejected'):
+            app.status = 'withdrawn'
+            app.save(update_fields=['status'])
+            interviews.filter(status='scheduled').update(status='cancelled')
+            Notification.objects.create(recipient=app.job.startup.founder, actor=request.user,
+                startup=app.job.startup, title='Application withdrawn', message=app.job.title,
+                notification_type='job_application_status_changed', link_url=request.path)
+        return redirect('incubator:job_application_detail', app_id=app.pk)
     if request.method == 'POST' and is_owner:
         new_status = request.POST.get('status')
-        if new_status in dict(JobApplication.STATUS_CHOICES).keys():
+        if (app.status not in ('hired', 'withdrawn', 'rejected') and new_status != app.status
+                and new_status in ('reviewing', 'shortlisted', 'interview', 'hired', 'rejected')):
             app.status = new_status
             app.save()
             
+            if new_status in ('rejected', 'hired'):
+                interviews.filter(status='scheduled').update(status='cancelled')
             if new_status == 'shortlisted':
                 Activity.objects.create(startup=app.job.startup, user=request.user, activity_type='job_application_shortlisted', description=f"Application shortlisted.")
             elif new_status == 'rejected':
                 Activity.objects.create(startup=app.job.startup, user=request.user, activity_type='job_application_rejected', description=f"Application rejected.")
             elif new_status == 'hired':
-                from .models import TeamMember
-                TeamMember.objects.get_or_create(
-                    startup=app.job.startup,
-                    user=app.applicant,
-                    defaults={'role': app.job.title, 'status': 'active'}
+                member, created = TeamMember.objects.get_or_create(
+                    startup=app.job.startup, user=app.applicant,
+                    defaults={'position': 'other', 'custom_position': app.job.title[:100],
+                              'joined_at': timezone.now(), 'status': 'active'}
                 )
+                if not created and member.status != 'active':
+                    member.status = 'active'
+                    member.joined_at = timezone.now()
+                    member.save(update_fields=['status', 'joined_at'])
                 Activity.objects.create(startup=app.job.startup, user=request.user, activity_type='team_member_added', description=f"Hired {app.applicant.username} as {app.job.title}.")
 
             Notification.objects.create(
@@ -1708,11 +1741,14 @@ def job_application_detail(request, app_id):
 # ----------------- INTERVIEWS -----------------
 
 @login_required
+@transaction.atomic
 def interview_create(request, app_id):
-    app = get_object_or_404(JobApplication, id=app_id)
+    app = get_object_or_404(JobApplication.objects.select_for_update(), id=app_id)
     if request.user.role != 'founder' or app.job.startup.founder != request.user:
         raise PermissionDenied
         
+    if app.status in ('hired', 'withdrawn', 'rejected'):
+        raise PermissionDenied
     if request.method == 'POST':
         form = InterviewForm(request.POST)
         if form.is_valid():
@@ -1720,6 +1756,8 @@ def interview_create(request, app_id):
             interview.application = app
             interview.interviewer = request.user
             interview.save()
+            app.status = 'interview'
+            app.save(update_fields=['status'])
             
             Activity.objects.create(startup=app.job.startup, user=request.user, activity_type='interview_scheduled', description=f"Interview scheduled with {app.applicant.username}.")
             Notification.objects.create(
@@ -1738,11 +1776,12 @@ def interview_create(request, app_id):
     return render(request, 'incubator/interview_form.html', {'form': form, 'app': app})
 
 @login_required
+@transaction.atomic
 def team_chat(request, startup_id=None):
     if startup_id:
         startup = get_object_or_404(Startup, id=startup_id)
     else:
-        startup = get_active_startup(request.user)
+        startup = get_active_startup(request.user, request.session)
         if not startup:
             messages.info(request, "You must register a startup first.")
             return redirect('incubator:register_startup')
@@ -1752,12 +1791,12 @@ def team_chat(request, startup_id=None):
 
     from .models import TeamMessage
     if request.method == 'POST':
-        content = request.POST.get('content')
-        if content:
+        content = request.POST.get('content', '').strip()
+        if content and len(content) <= 4000:
             TeamMessage.objects.create(startup=startup, sender=request.user, content=content)
             
             # Send notifications to other team members
-            team_users = [tm.user for tm in startup.team_members.all() if tm.user != request.user]
+            team_users = [tm.user for tm in startup.team_members.filter(status='active').select_related('user') if tm.user != request.user]
             if startup.founder != request.user:
                 team_users.append(startup.founder)
             
@@ -1777,52 +1816,34 @@ def team_chat(request, startup_id=None):
                 return redirect('incubator:team_chat_id', startup_id=startup_id)
             return redirect('incubator:team_chat')
 
-    messages_qs = TeamMessage.objects.filter(startup=startup)
+    messages_qs = TeamMessage.objects.filter(startup=startup).select_related('sender')
+    pages = Paginator(messages_qs, 50)
+    messages_qs = pages.get_page(request.GET.get('page', pages.num_pages))
     return render(request, 'incubator/team_chat.html', {'startup': startup, 'messages_qs': messages_qs})
 
 
 
 from django.http import JsonResponse
 
+@login_required
 def api_startups(request):
-    """
-    REST API Interface for Startup Model.
-    Returns JSON serialized startup entities and progress metrics.
-    """
-    startups = Startup.objects.all()
-    data = []
-    for s in startups:
-        data.append({
-            'id': s.id,
-            'name': s.name,
-            'tagline': s.tagline,
-            'category': s.category,
-            'stage': s.stage,
-            'founder': s.founder.username if s.founder else None,
-            'mentor': s.mentor.username if s.mentor else None,
-            'created_at': s.created_at.strftime('%Y-%m-%d %H:%M:%S'),
-            'total_ideas': s.ideas.count(),
-            'total_milestones': s.milestones.count(),
-            'total_team_members': s.team_members.count(),
-        })
-    return JsonResponse({'status': 'success', 'model': 'Startup', 'count': len(data), 'results': data}, safe=False)
+    startups = visible_startups(request.user).select_related('founder', 'mentor').annotate(
+        n_ideas=Count('ideas', distinct=True), n_milestones=Count('milestones', distinct=True),
+        n_members=Count('team_members', filter=Q(team_members__status='active'), distinct=True)
+    ).order_by('pk')
+    page = Paginator(startups, 30).get_page(request.GET.get('page'))
+    data = [dict(id=s.pk, name=s.name, tagline=s.tagline, category=s.category, stage=s.stage,
+                 founder=s.founder.username, mentor=s.mentor.username if s.mentor else None,
+                 created_at=s.created_at, total_ideas=s.n_ideas, total_milestones=s.n_milestones,
+                 total_team_members=s.n_members) for s in page]
+    return JsonResponse(dict(status='success', model='Startup', count=page.paginator.count, results=data))
 
 
+@login_required
 def api_ideas(request):
-    """
-    REST API Interface for Idea Model.
-    Returns JSON serialized idea records and review statuses.
-    """
-    ideas = Idea.objects.all()
-    data = []
-    for i in ideas:
-        data.append({
-            'id': i.id,
-            'title': i.title,
-            'startup': i.startup.name if i.startup else None,
-            'creator': i.creator.username if i.creator else None,
-            'status': i.status,
-            'industry': i.industry,
-            'created_at': i.created_at.strftime('%Y-%m-%d %H:%M:%S'),
-        })
-    return JsonResponse({'status': 'success', 'model': 'Idea', 'count': len(data), 'results': data}, safe=False)
+    ideas = Idea.objects.filter(startup__in=visible_startups(request.user)).select_related(
+        'startup', 'creator').order_by('-created_at', '-pk')
+    page = Paginator(ideas, 30).get_page(request.GET.get('page'))
+    data = [dict(id=i.pk, title=i.title, startup=i.startup.name, creator=i.creator.username,
+                 status=i.status, industry=i.industry, created_at=i.created_at) for i in page]
+    return JsonResponse(dict(status='success', model='Idea', count=page.paginator.count, results=data))

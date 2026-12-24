@@ -1,9 +1,13 @@
 from django.urls import path
-from . import views
+from . import views, workflows
 
 app_name = 'incubator'
 
 urlpatterns = [
+    path('workspace/<int:startup_id>/', workflows.switch_workspace, name='switch_workspace'),
+    path('invitations/<str:token>/', workflows.respond_invite, name='respond_invite'),
+    path('ideas/<int:idea_id>/decision/', workflows.decide_idea, name='decide_idea'),
+    path('interviews/<int:interview_id>/', workflows.interview_update, name='interview_update'),
     # Startup management
     path('startup/', views.startup_detail, name='startup_detail'),
     path('startup/<int:startup_id>/', views.startup_detail, name='startup_detail_id'),

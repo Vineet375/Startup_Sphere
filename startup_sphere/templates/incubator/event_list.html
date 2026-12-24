@@ -89,6 +89,7 @@
             </div>
             {% endfor %}
         </div>
-    </main>
+    {% include "_pagination.html" with page=events %}
+        </main>
 </div>
 {% endblock %}

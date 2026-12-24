@@ -1,102 +1,46 @@
-<div align="center">
-  <img src="startup_sphere/static/images/logo.png" alt="StartupSphere Logo" width="150"/>
-  <h1>StartupSphere</h1>
-  <p><b>One Connected Ecosystem for Ideas, Founders, Funding & Talent.</b></p>
-  <p><a href="https://startupsphere-96dk.onrender.com/">🟢 <b>Live on Render: startupsphere-96dk.onrender.com</b></a></p>
-</div>
+# StartupSphere
 
----
+A Django workspace for startup teams, mentors, investors, applicants and administrators. See the [workflow guide](PROJECT_OVERVIEW.md) and [data model](startup_sphere/docs/database_schema.md).
 
-## 🚀 Overview
+## Run locally
 
-**StartupSphere** is a comprehensive, centralized platform built to democratize entrepreneurship. Our mission is to bridge the gap between brilliant ideas and the capital, mentorship, and talent required to execute them flawlessly. Whether you're a student with a groundbreaking idea, an investor looking for the next unicorn, or a talented individual seeking to join an exciting startup, StartupSphere is your operating system for growth.
+Use Python 3.13. Start in the repository root. On Windows PowerShell run
 
-## ✨ Features
-
-- **Role-Based Ecosystem**: Custom user models supporting diverse roles including Founders, Investors, Mentors, and Talent.
-- **Modern SaaS UI**: A beautiful, highly responsive interface with frosted glass effects, dynamic themes (Light/Dark mode), and micro-animations.
-- **Startup Incubation**: Register and track startups. Includes comprehensive idea management and tracking tools.
-- **Admin Management**: Full Django admin integration to easily manage users, ideas, and registered startups.
-- **Dynamic Dashboard**: Personalized dashboards with routing to distinct tools based on user permissions.
-- **Secure Authentication**: Built-in, fully customized login and registration flows featuring progressive enhancements (e.g., password visibility toggles).
-
-## 🛠️ Technology Stack
-
-- **Backend**: Python 3.x, Django 5.x
-- **Frontend**: HTML5, Vanilla CSS3 (Custom Variables), Bootstrap 5 (for grid and utilities), Vanilla JavaScript
-- **Database**: SQLite (Development) -> PostgreSQL Ready (Production)
-- **Architecture**: Modular Django app structure (`core`, `accounts`, `dashboard`, `incubator`)
-
-## 💻 Installation & Setup
-
-Follow these steps to run StartupSphere on your local machine.
-
-### Prerequisites
-- **Python 3.10+** installed
-- **Git**
-
-### Quickstart
-
-1. **Clone the Repository**
-   ```bash
-   git clone https://github.com/Vineet375/Startup_Sphere.git
-   cd Startup_Sphere/startup_sphere
-   ```
-
-2. **Create a Virtual Environment**
-   ```bash
-   python -m venv venv
-   
-   # Activate on Windows:
-   .\venv\Scripts\activate
-   
-   # Activate on macOS/Linux:
-   source venv/bin/activate
-   ```
-
-3. **Install Dependencies**
-   ```bash
-   # Note: The requirements.txt file is located inside the startup_sphere directory
-   cd startup_sphere
-   pip install -r requirements.txt
-   ```
-
-4. **Apply Database Migrations**
-   ```bash
-   python manage.py makemigrations
-   python manage.py migrate
-   ```
-
-5. **Run the Development Server**
-   ```bash
-   python manage.py runserver
-   ```
-   Navigate to `http://127.0.0.1:8000/` in your browser to view the application!
-
-## 🔐 Admin Access
-
-A superuser account is pre-configured (or can be created via standard Django manage.py commands). 
-Access the admin panel at `http://127.0.0.1:8000/admin`.
-
-## 📁 Project Structure
-
-```text
-Startup_Sphere/
-│
-├── startup_sphere/                 # Main Django Project Root
-│   ├── manage.py                   # Django management script
-│   ├── config/                     # Core settings & URLs
-│   │
-│   ├── core/                       # Landing page, Base Models, Global Logic
-│   ├── accounts/                   # Auth flows (Login, Register, Password Management)
-│   ├── dashboard/                  # Personalized User Dashboards & Profiles
-│   ├── incubator/                  # Startup & Idea Management Modules
-│   │
-│   ├── static/                     # Global static files (CSS, Images, JS)
-│   └── templates/                  # Global and app-specific HTML templates
-│
-└── README.md
+```powershell
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+Set-Location startup_sphere
+python -m pip install -r requirements.txt
+python manage.py migrate
+python manage.py createsuperuser
+python manage.py runserver
 ```
 
-## 🤝 Contributing
-StartupSphere is currently under active development. Upcoming features include the Funding CRM, Hiring portals, and internal Messaging systems. Stay tuned!
+On Linux or macOS use `source venv/bin/activate` and `cd startup_sphere`. Visit http://127.0.0.1:8000/. The database and media directory live beside manage.py. The development signing key is generated locally. Copy .env.example to .env to enable debug locally. Keep all keys, database files and uploads outside version control.
+
+Use Django admin at /admin/ to give a trusted user the application Admin role. Django staff permissions and the application role are separate. Never reuse a password from an old setup script.
+
+## Verification
+
+From startup_sphere run
+
+```sh
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python manage.py test
+```
+
+CI also tests on a disposable PostgreSQL service. Tests ignore DATABASE_URL. To opt into the local PostgreSQL tests, supply TEST_POSTGRES_PORT and TEST_POSTGRES_PASSWORD for a disposable loopback postgres instance. Django creates and tears down a test database.
+
+## Render
+
+- Use startup_sphere as the root, ./build.sh to build and gunicorn config.wsgi:application to start. Set the health check to /health/.
+- Set ENVIRONMENT=production, DEBUG=False, a randomly generated SECRET_KEY, ALLOWED_HOSTS with comma-separated hostnames and DATABASE_URL for a TLS PostgreSQL connection. Use the Render secret settings. The platform supplies RENDER and its external hostname.
+- Use a dedicated database role and private schema. Set that role’s search path to the schema and allow it to create and migrate application tables. Exclude that schema from public APIs. The session pooler works with this configuration.
+- Build collects assets, runs deployment checks with warnings treated as failures, then applies migrations. Review migrations for compatibility with the running version before deploying. A code rollback alone cannot undo database changes.
+- Monitor database size and configure periodic encrypted off-site PostgreSQL backups including the private schema and StoredFile rows. Use pg_dump in custom format and practice pg_restore into an isolated empty database. Check counts, relationships, access and sample file bytes before relying on a restore. Keep the original database until checks pass.
+- Configure a reachable TLS mail relay and sender through the variables in .env.example to enable self-service recovery. With no production relay the recovery page directs users to an administrator. Owners can share invitation links privately.
+
+## One-time data transfer
+
+Back up the active SQLite database and its media tree together while writes are stopped. Apply local migrations with DATABASE_URL unset. In a separate process, configure an empty PostgreSQL target and migrate it. Supply a new INITIAL_STAFF_PASSWORD privately for the import and change individual staff passwords immediately after provisioning. Run `python manage.py import_local` to inspect the source, then `python manage.py import_local --apply` once. The command copies the migrated db.sqlite3 beside manage.py and referenced uploads, checks relationships, resets sequences and compares the results. Run `python manage.py import_local --verify` before opening the service to writes. Sessions, admin history and unrelated files are excluded. Future local and live writes are independent.

@@ -29,7 +29,7 @@
                                         </div>
                                     </div>
                                     <div>
-                                        {% with unread=collab.messages.all|length %}
+                                        {% with unread=collab.message_count %}
                                             {% if unread > 0 %}
                                                 <span class="badge bg-primary rounded-pill">{{ unread }} Messages</span>
                                             {% endif %}

@@ -1,13 +1,19 @@
-<div class="bg-body border-end d-flex flex-column" style="width: 280px; min-height: calc(100vh - 65px);" id="sidebar">
-    <div class="p-4 flex-grow-1 overflow-y-auto">
-        <ul class="nav flex-column gap-2 mb-4">
+<aside class="workspace-nav {% if not mobile %}desktop-nav d-none d-lg-block{% endif %}" aria-label="Workspace">
+    <div class="nav-content">
+        {% if user_workspaces|length > 1 %}
+        <details class="switcher">
+          <summary><i class="bi bi-layers"></i> Switch workspace</summary>
+          {% for ws in user_workspaces %}<form method="post" action="{% url 'incubator:switch_workspace' ws.pk %}">{% csrf_token %}
+          <button class="btn text-start w-100 text-truncate">{{ ws.name }}</button></form>{% endfor %}
+        </details>{% endif %}
+        <ul class="nav flex-column mb-4">
             <li class="nav-item">
                 <a class="nav-link {% if request.resolver_match.url_name == 'home' %}active fw-bold text-primary bg-primary bg-opacity-10 rounded{% else %}text-body{% endif %}" href="{% url 'dashboard:home' %}">
                     <i class="bi bi-grid me-2"></i> Dashboard
                 </a>
             </li>
             
-            {% if request.user.role == 'founder' or request.user.role == 'team_member' %}
+            {% if request.user.role == 'founder' or has_membership %}
             <li class="nav-item">
                 <a class="nav-link {% if 'startup' in request.path %}active fw-bold text-primary bg-primary bg-opacity-10 rounded{% else %}text-body{% endif %}" href="{% url 'incubator:startup_detail' %}">
                     <i class="bi bi-rocket me-2"></i> My Startup
@@ -29,7 +35,7 @@
                 </a>
             </li>
             
-            {% if request.user.role == 'founder' %}
+            {% if request.user.role == 'founder' and user.startup %}
             <li class="nav-item mt-3 mb-1">
                 <small class="text-muted fw-bold text-uppercase px-3">Growth & Funding</small>
             </li>
@@ -120,7 +126,7 @@
                     <i class="bi bi-envelope me-2"></i> Messages
                 </a>
             </li>
-            {% if request.user.role == 'founder' or request.user.role == 'applicant' or request.user.role == 'investor' %}
+            {% if has_membership or user.startup %}
             <li class="nav-item">
                 <a class="nav-link {% if 'team/chat' in request.path %}active fw-bold text-primary bg-primary bg-opacity-10 rounded{% else %}text-body{% endif %}" href="{% url 'incubator:team_chat' %}">
                     <i class="bi bi-chat-dots me-2"></i> Team Chat
@@ -128,41 +134,42 @@
             </li>
             {% endif %}
 
+            <li class="nav-item"><a class="nav-link text-body" href="{% url 'incubator:collaboration_list' %}"><i class="bi bi-person-lines-fill me-2"></i> Requests</a></li>
             {% if request.user.role == 'admin' %}
             <li class="nav-item mt-3 mb-1">
                 <small class="text-muted fw-bold text-uppercase px-3">Platform Admin</small>
             </li>
             <li class="nav-item">
-                <a class="nav-link {% if 'admin/users' in request.path %}active fw-bold text-primary bg-primary bg-opacity-10 rounded{% else %}text-body{% endif %}" href="{% url 'dashboard:admin_users' %}">
+                <a class="nav-link {% if request.resolver_match.url_name == 'admin_users' %}active fw-bold text-primary bg-primary bg-opacity-10 rounded{% else %}text-body{% endif %}" href="{% url 'dashboard:admin_users' %}">
                     <i class="bi bi-people me-2"></i> Users
                 </a>
             </li>
             <li class="nav-item">
-                <a class="nav-link {% if 'admin/startups' in request.path %}active fw-bold text-primary bg-primary bg-opacity-10 rounded{% else %}text-body{% endif %}" href="{% url 'dashboard:admin_startups' %}">
+                <a class="nav-link {% if request.resolver_match.url_name == 'admin_startups' %}active fw-bold text-primary bg-primary bg-opacity-10 rounded{% else %}text-body{% endif %}" href="{% url 'dashboard:admin_startups' %}">
                     <i class="bi bi-rocket me-2"></i> Startups
                 </a>
             </li>
             <li class="nav-item">
-                <a class="nav-link {% if 'admin/ideas' in request.path %}active fw-bold text-primary bg-primary bg-opacity-10 rounded{% else %}text-body{% endif %}" href="{% url 'dashboard:admin_ideas' %}">
+                <a class="nav-link {% if request.resolver_match.url_name == 'admin_ideas' %}active fw-bold text-primary bg-primary bg-opacity-10 rounded{% else %}text-body{% endif %}" href="{% url 'dashboard:admin_ideas' %}">
                     <i class="bi bi-lightbulb me-2"></i> Ideas
                 </a>
             </li>
             <li class="nav-item">
-                <a class="nav-link {% if 'admin/events' in request.path %}active fw-bold text-primary bg-primary bg-opacity-10 rounded{% else %}text-body{% endif %}" href="{% url 'dashboard:admin_events' %}">
+                <a class="nav-link {% if request.resolver_match.url_name == 'admin_events' %}active fw-bold text-primary bg-primary bg-opacity-10 rounded{% else %}text-body{% endif %}" href="{% url 'dashboard:admin_events' %}">
                     <i class="bi bi-calendar-event me-2"></i> Events
                 </a>
             </li>
             <li class="nav-item">
-                <a class="nav-link {% if 'admin/collaborations' in request.path %}active fw-bold text-primary bg-primary bg-opacity-10 rounded{% else %}text-body{% endif %}" href="{% url 'dashboard:admin_collaborations' %}">
+                <a class="nav-link {% if request.resolver_match.url_name == 'admin_collaborations' %}active fw-bold text-primary bg-primary bg-opacity-10 rounded{% else %}text-body{% endif %}" href="{% url 'dashboard:admin_collaborations' %}">
                     <i class="bi bi-chat-left-dots me-2"></i> Collaborations
                 </a>
             </li>
             <li class="nav-item">
-                <a class="nav-link {% if 'admin/activities' in request.path %}active fw-bold text-primary bg-primary bg-opacity-10 rounded{% else %}text-body{% endif %}" href="{% url 'dashboard:admin_activities' %}">
+                <a class="nav-link {% if request.resolver_match.url_name == 'admin_activities' %}active fw-bold text-primary bg-primary bg-opacity-10 rounded{% else %}text-body{% endif %}" href="{% url 'dashboard:admin_activities' %}">
                     <i class="bi bi-activity me-2"></i> Audit Log
                 </a>
             </li>
             {% endif %}
         </ul>
     </div>
-</div>
+</aside>

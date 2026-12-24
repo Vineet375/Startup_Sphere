@@ -10,7 +10,7 @@
                     <h5 class="fw-bold mb-2">Apply for Funding</h5>
                     <p class="text-muted small mb-4">Round: {{ round.round_name }} • Startup: {{ round.startup.name }}</p>
                     <form method="post">
-                        {% csrf_token %}
+                        {% csrf_token %}{{ form.non_field_errors }}
                         <div class="mb-3">
                             <label class="form-label fw-medium">Requested Amount ($)</label>
                             {{ form.requested_amount }}

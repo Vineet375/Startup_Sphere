@@ -20,19 +20,50 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Load environment variables from .env file if it exists (for local development)
 load_dotenv(BASE_DIR / '.env')
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
+import sys
+import tempfile
+from django.core.exceptions import ImproperlyConfigured
+from django.core.management.utils import get_random_secret_key
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ.get('SECRET_KEY', 'django-insecure-4ue%h!q#7unn*@b-ul32#^-k(d4%7$bly!-x1v=@u!z9%a4=*q')
+TESTING = 'test' in sys.argv
+PRODUCTION = not TESTING and bool(os.getenv('RENDER') or os.getenv('ENVIRONMENT') == 'production')
+DEBUG = not PRODUCTION and os.getenv('DEBUG', '').lower() in ('true', '1')
+SECRET_KEY = os.getenv('SECRET_KEY')
+if not SECRET_KEY:
+    if PRODUCTION:
+        raise ImproperlyConfigured("Provide a private SECRET_KEY.")
+    key = BASE_DIR / '.local-key'
+    if not key.exists():
+        with key.open('x') as file:
+            file.write(get_random_secret_key() + get_random_secret_key())
+    SECRET_KEY = key.read_text().strip()
 
-# SECURITY WARNING: don't run with debug turned on in production!
-# Defaults to True for local development if not set in environment
-DEBUG = os.environ.get('DEBUG', 'True') == 'True'
-
-# Allow all hosts during local development, or specific hosts in production
-ALLOWED_HOSTS = os.environ.get('ALLOWED_HOSTS', '127.0.0.1,localhost').split(',')
-
+ALLOWED_HOSTS = [host.strip() for host in os.getenv('ALLOWED_HOSTS', '').split(',')
+                 if host.strip() and host.strip() != '*']
+if not PRODUCTION:
+    ALLOWED_HOSTS += ['localhost', '127.0.0.1', '[::1]']
+if os.getenv('RENDER_EXTERNAL_HOSTNAME'):
+    ALLOWED_HOSTS.append(os.environ['RENDER_EXTERNAL_HOSTNAME'])
+if PRODUCTION and not ALLOWED_HOSTS:
+    raise ImproperlyConfigured('Set ALLOWED_HOSTS.')
+if os.getenv('RENDER'):
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+SECURE_SSL_REDIRECT = PRODUCTION
+SECURE_HSTS_SECONDS = 31536000 if PRODUCTION else 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = SECURE_HSTS_PRELOAD = PRODUCTION
+WHITENOISE_USE_FINDERS = not PRODUCTION
+SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = PRODUCTION
+LOGIN_REDIRECT_URL = 'dashboard:home'
+EMAIL_HOST = os.getenv('EMAIL_HOST', '')
+EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
+EMAIL_USE_TLS = True
+EMAIL_TIMEOUT = 8
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', EMAIL_HOST_USER or 'webmaster@localhost')
+EMAIL_BACKEND = ('django.core.mail.backends.smtp.EmailBackend' if EMAIL_HOST
+                 else 'django.core.mail.backends.console.EmailBackend' if not PRODUCTION
+                 else 'django.core.mail.backends.dummy.EmailBackend')
 
 # Application definition
 
@@ -58,7 +89,6 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
-    'core.middleware.AutoLoginMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -90,10 +120,27 @@ WSGI_APPLICATION = 'config.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        'NAME': os.getenv('SQLITE_PATH', BASE_DIR / 'db.sqlite3'),
     }
 }
 
+
+# The production connection is never used by the test runner.
+if TESTING and os.getenv('TEST_POSTGRES_PORT'):
+    DATABASES['default'] = {
+        'ENGINE': 'django.db.backends.postgresql',
+        'HOST': '127.0.0.1', 'PORT': int(os.environ['TEST_POSTGRES_PORT']),
+        'NAME': 'postgres', 'USER': 'postgres', 'PASSWORD': os.environ['TEST_POSTGRES_PASSWORD'],
+    }
+elif os.getenv('DATABASE_URL') and not TESTING:
+    import dj_database_url
+    DATABASES['default'] = dj_database_url.config(
+        conn_max_age=60, conn_health_checks=True, ssl_require=True
+    )
+    DATABASES['default']['OPTIONS'].update(connect_timeout=12, prepare_threshold=None)
+    DATABASES['default']['DISABLE_SERVER_SIDE_CURSORS'] = True
+elif PRODUCTION and not TESTING:
+    raise ImproperlyConfigured('Set DATABASE_URL to a persistent PostgreSQL database.')
 
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators
@@ -136,10 +183,10 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 # Enable WhiteNoise compression and caching for static files
 STORAGES = {
     "default": {
-        "BACKEND": "django.core.files.storage.FileSystemStorage",
+        "BACKEND": "core.storage.DatabaseStorage" if DATABASES["default"]["ENGINE"].endswith("postgresql") else "django.core.files.storage.FileSystemStorage",
     },
     "staticfiles": {
-        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage" if PRODUCTION else "django.contrib.staticfiles.storage.StaticFilesStorage",
     },
 }
 
@@ -154,3 +201,7 @@ AUTH_USER_MODEL = 'core.User'
 # Media Files
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+if TESTING:
+    _test_uploads = tempfile.TemporaryDirectory()
+    MEDIA_ROOT = Path(_test_uploads.name)
+    PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']

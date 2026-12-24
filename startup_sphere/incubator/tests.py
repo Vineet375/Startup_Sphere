@@ -309,10 +309,14 @@ class Batch6Tests(TestCase):
         response = self.client.post(reverse('incubator:team_invite'), {'email': 'existing@test.com', 'position': 'designer'})
         self.assertEqual(response.status_code, 302)
         tm2 = TeamMember.objects.get(user=self.existing_user)
+        self.assertEqual(tm2.status, 'pending')
+        link = self.client.session['invite_url']
+        self.client.force_login(self.existing_user)
+        self.client.post(link, {'action': 'accept'})
+        tm2.refresh_from_db()
         self.assertEqual(tm2.status, 'active')
-        self.assertEqual(tm2.startup, self.startup1)
         self.assertTrue(Activity.objects.filter(startup=self.startup1, activity_type='team_member_added').exists())
-        self.assertTrue(Notification.objects.filter(recipient=self.existing_user, notification_type='team_member_added').exists())
+        self.assertTrue(Notification.objects.filter(recipient=self.founder1, notification_type='team_member_added').exists())
 
     def test_duplicate_memberships_blocked(self):
         TeamMember.objects.create(startup=self.startup1, user=self.existing_user, status='active')
@@ -352,7 +356,7 @@ class Batch6Tests(TestCase):
         self.client.login(username='founder1', password='password123')
         
         # 1. Valid Document Upload
-        valid_file = SimpleUploadedFile("test.pdf", b"file_content", content_type="application/pdf")
+        valid_file = SimpleUploadedFile("test.pdf", b"%PDF-1.4\n%%EOF", content_type="application/pdf")
         response = self.client.post(reverse('incubator:document_upload'), {
             'title': 'Pitch Deck',
             'category': 'pitch_deck',
@@ -720,7 +724,8 @@ class Batch8FundingTests(TestCase):
         )
         self.client.login(username='fnd1', password='123')
         response = self.client.post(reverse('incubator:investor_meeting_create', args=[app.id]), {
-            'scheduled_at': timezone.now().strftime('%Y-%m-%dT%H:%M'),
+            'meeting_link': 'https://meet.example.org/demo',
+            'scheduled_at': (timezone.now()+timedelta(days=1)).strftime('%Y-%m-%dT%H:%M'),
             'duration': 60,
             'meeting_type': 'online'
         })
@@ -755,7 +760,7 @@ class Batch8HiringTests(TestCase):
         self.client.login(username='app1', password='123')
         # Simulate file upload for resume
         from django.core.files.uploadedfile import SimpleUploadedFile
-        resume = SimpleUploadedFile("resume.pdf", b"file_content", content_type="application/pdf")
+        resume = SimpleUploadedFile("resume.pdf", b"%PDF-1.4\n%%EOF", content_type="application/pdf")
         
         response = self.client.post(reverse('incubator:job_application_create', args=[self.job.id]), {
             'resume': resume,
@@ -766,13 +771,14 @@ class Batch8HiringTests(TestCase):
 
     def test_interview_scheduling(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
-        resume = SimpleUploadedFile("resume2.pdf", b"file_content", content_type="application/pdf")
+        resume = SimpleUploadedFile("resume2.pdf", b"%PDF-1.4\n%%EOF", content_type="application/pdf")
         app = JobApplication.objects.create(
             job=self.job, applicant=self.applicant, resume=resume
         )
         self.client.login(username='fnd2', password='123')
         response = self.client.post(reverse('incubator:interview_create', args=[app.id]), {
-            'scheduled_at': timezone.now().strftime('%Y-%m-%dT%H:%M'),
+            'meeting_link': 'https://meet.example.org/demo',
+            'scheduled_at': (timezone.now()+timedelta(days=1)).strftime('%Y-%m-%dT%H:%M'),
             'duration': 60,
             'meeting_type': 'online'
         })
@@ -814,7 +820,7 @@ class Batch9SecurityTests(TestCase):
         )
         
         from django.core.files.uploadedfile import SimpleUploadedFile
-        resume = SimpleUploadedFile("resume.pdf", b"file_content", content_type="application/pdf")
+        resume = SimpleUploadedFile("resume.pdf", b"%PDF-1.4\n%%EOF", content_type="application/pdf")
         self.job_app_b = JobApplication.objects.create(
             job=self.job_b, applicant=self.applicant_b, resume=resume
         )

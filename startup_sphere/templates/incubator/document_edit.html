@@ -30,6 +30,7 @@
                 <div class="mb-4">
                     <label class="form-label fw-medium">File (Optional: Upload a new file to replace the existing one)</label>
                     {{ form.file }}
+ <label class="d-block py-2">{{ form.share_with_investors }} Share this pitch deck with investors during open funding rounds</label>
                     <small class="text-muted d-block mt-1">Allowed formats: PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX (Max 5MB)</small>
                     <small class="text-muted d-block mt-1">Current file: <a href="{{ document.file.url }}" target="_blank">{{ document.file.name }}</a></small>
                     {% if form.file.errors %}<div class="text-danger small mt-1">{{ form.file.errors }}</div>{% endif %}

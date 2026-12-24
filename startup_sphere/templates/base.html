@@ -17,245 +17,33 @@
     <!-- Favicon -->
     <link rel="icon" href="{% static 'images/logo.png' %}" type="image/png">
     
-    <style>
-        :root[data-bs-theme="light"] {
-            --bg-body: #f8fafc;
-            --text-main: #0f172a;
-            --text-muted: #64748b;
-            --border-color: #e2e8f0;
-            --overlay-bg: rgba(255, 255, 255, 0.6);
-            --primary-color: #6366f1;
-            --primary-hover: #4f46e5;
-            --bg-surface: #ffffff;
-            --bg-sidebar: #ffffff;
-            --card-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
-            --success-color: #10b981;
-            --warning-color: #f59e0b;
-        }
-        :root[data-bs-theme="dark"] {
-            --primary-color: #6366f1; /* Or #818cf8 for dark mode contrast */
-            --primary-hover: #4f46e5;
-            --bg-body: #0f172a;       /* Darkest background */
-            --bg-surface: #1e293b;    /* Cards / Navbar */
-            --bg-sidebar: #1e293b;    
-            --text-main: #f8fafc;
-            --text-muted: #94a3b8;
-            --border-color: #334155;
-            --card-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.2);
-            --overlay-bg: rgba(15, 23, 42, 0.6);
-        }
-
-        body {
-            font-family: 'Poppins', sans-serif;
-            background-color: var(--bg-body) !important;
-            color: var(--text-main) !important;
-            transition: background-color 0.3s ease, color 0.3s ease;
-            overflow-x: hidden;
-        }
-        
-        html {
-            overflow-x: hidden;
-        }
-
-        .navbar {
-            background-color: var(--bg-surface) !important;
-            border-bottom: 1px solid var(--border-color);
-        }
-
-        .navbar-brand img {
-            height: 35px;
-            object-fit: contain;
-        }
-
-        .navbar-brand .brand-text {
-            font-weight: 700;
-            color: var(--text-main);
-            margin-left: 10px;
-        }
-
-        .btn-primary {
-            background-color: var(--primary-color) !important;
-            border-color: var(--primary-color) !important;
-            color: #ffffff !important;
-            border-radius: 8px;
-            font-weight: 500;
-        }
-
-        .btn-primary:hover {
-            background-color: var(--primary-hover) !important;
-            border-color: var(--primary-hover) !important;
-        }
-
-        .card {
-            background-color: var(--bg-surface) !important;
-            border: 1px solid var(--border-color) !important;
-            border-radius: 12px;
-            box-shadow: var(--card-shadow);
-            color: var(--text-main) !important;
-        }
-
-        .text-muted {
-            color: var(--text-muted) !important;
-        }
-
-        .form-control, .form-select {
-            background-color: var(--bg-body);
-            border-color: var(--border-color);
-            color: var(--text-main);
-            border-radius: 8px;
-        }
-
-        /* Fix for input-group border-radius regression */
-        .input-group > .form-control:not(:first-child) {
-            border-top-left-radius: 0;
-            border-bottom-left-radius: 0;
-        }
-        .input-group > .form-control:not(:last-child) {
-            border-top-right-radius: 0;
-            border-bottom-right-radius: 0;
-        }
-        .input-group > .input-group-text {
-            border-radius: 8px;
-            background-color: var(--bg-body);
-            border-color: var(--border-color);
-        }
-        .input-group > .input-group-text:not(:first-child) {
-            border-top-left-radius: 0;
-            border-bottom-left-radius: 0;
-        }
-        .input-group > .input-group-text:not(:last-child) {
-            border-top-right-radius: 0;
-            border-bottom-right-radius: 0;
-        }
-
-        .form-control:focus, .form-select:focus {
-            background-color: var(--bg-body);
-            color: var(--text-main);
-            border-color: var(--primary-color);
-            box-shadow: 0 0 0 0.25rem rgba(99, 102, 241, 0.25);
-        }
-
-        /* Sidebar Styling */
-        .sidebar {
-            background-color: var(--bg-sidebar);
-            border-right: 1px solid var(--border-color);
-            min-height: calc(100vh - 65px); /* Subtract navbar height */
-            padding-top: 20px;
-        }
-
-        .sidebar .nav-link {
-            color: var(--text-muted);
-            font-weight: 500;
-            padding: 10px 20px;
-            margin-bottom: 4px;
-            border-radius: 8px;
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            transition: all 0.2s ease;
-        }
-
-        .sidebar .nav-link:hover {
-            color: var(--primary-color);
-            background-color: rgba(99, 102, 241, 0.05);
-        }
-
-        .sidebar .nav-link.active {
-            color: var(--primary-color);
-            background-color: rgba(99, 102, 241, 0.1);
-        }
-
-        .sidebar .nav-link i {
-            font-size: 1.1rem;
-        }
-        
-        .theme-toggle-btn {
-            background: none;
-            border: none;
-            color: var(--text-muted);
-            font-size: 1.2rem;
-            cursor: pointer;
-            padding: 8px;
-            border-radius: 50%;
-            transition: all 0.2s;
-        }
-        
-        .theme-toggle-btn:hover {
-            background-color: var(--border-color);
-            color: var(--text-main);
-        }
-
-        /* Loading Overlay */
-        #loader-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background-color: var(--overlay-bg);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            z-index: 9999;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            transition: opacity 0.5s ease, visibility 0.5s ease;
-        }
-
-        .loader-logo {
-            width: 80px;
-            height: 80px;
-            animation: pulse-glow 1.5s infinite alternate;
-        }
-
-        @keyframes pulse-glow {
-            0% {
-                transform: scale(0.9);
-                filter: drop-shadow(0 0 10px rgba(99, 102, 241, 0.4));
-            }
-            100% {
-                transform: scale(1.1);
-                filter: drop-shadow(0 0 25px rgba(14, 165, 233, 0.8));
-            }
-        }
-
-        body.loaded #loader-overlay {
-            opacity: 0;
-            visibility: hidden;
-        }
-
-        {% block extra_css %}{% endblock %}
-    </style>
+    <script>try { document.documentElement.dataset.bsTheme = localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light') } catch {}</script>
+    <link rel="stylesheet" href="{% static 'app.css' %}">
+    <style>{% block extra_css %}{% endblock %}</style>
 </head>
 <body>
-
-    <!-- Loading Animation (Only on specific pages) -->
-    {% if request.resolver_match.url_name == 'landing' or request.resolver_match.url_name == 'home' %}
-    {% if not request.GET.no_loader %}
-    <div id="loader-overlay">
-        <img src="{% static 'images/logo.png' %}" alt="Loading..." class="loader-logo">
-    </div>
-    {% endif %}
-    {% endif %}
-
+    <a href="#workspace" class="visually-hidden-focusable">Skip navigation</a>
     <nav class="navbar navbar-expand-lg sticky-top">
-        <div class="container{% if request.resolver_match.app_name == 'dashboard' %}-fluid px-4{% endif %}">
+        <div class="container-fluid px-lg-4">
             {% if request.user.is_authenticated %}
-            <button class="navbar-toggler border-0 me-2 d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarMenu" aria-controls="sidebarMenu">
+            <button class="navbar-toggler border-0 me-2 d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarMenu" aria-controls="sidebarMenu" aria-label="Open workspace menu">
                 <i class="bi bi-layout-sidebar"></i>
             </button>
             {% endif %}
             <a class="navbar-brand d-flex align-items-center" href="{% url 'core:landing' %}">
                 <img src="{% static 'images/logo.png' %}" alt="StartupSphere Logo">
-                <span class="brand-text text-uppercase ms-2 tracking-wider" style="letter-spacing: 1px;">STARTUPSPHERE</span>
+                <span class="brand-text ms-2">Startup<span>Sphere</span></span>
             </a>
             
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav" aria-label="Open account menu">
                 <span class="navbar-toggler-icon"></span>
             </button>
             
             <div class="collapse navbar-collapse" id="navbarNav">
-                <div class="mx-auto w-50"></div>
+                {% if user.is_authenticated %}
+<form class="search-bar" method="get" action="{% url 'dashboard:global_search' %}" role="search">
+<i class="bi bi-search"></i><input name="q" id="global-search" value="{{ request.GET.q }}" placeholder="Find startups, people, jobs or events" aria-label="Search StartupSphere" type="search" maxlength="100"><kbd>/</kbd>
+</form>{% else %}<div class="mx-auto"></div>{% endif %}
 
                 <ul class="navbar-nav ms-auto align-items-center">
                     <li class="nav-item me-3">
@@ -273,7 +61,7 @@
                     
                     {% if user.is_authenticated %}
                         <li class="nav-item me-3">
-                            <a class="nav-link position-relative" href="{% url 'incubator:notification_list' %}">
+                            <a aria-label="Notifications" class="nav-link position-relative" href="{% url 'incubator:notification_list' %}">
                                 <i class="bi bi-bell fs-5"></i>
                                 {% if unread_notifications_count > 0 %}
                                 <span class="position-absolute top-25 start-75 translate-middle badge rounded-pill bg-danger" style="font-size: 0.65rem;">
@@ -317,66 +105,21 @@
         </div>
     </nav>
 
+    {% if user.is_authenticated %}
+    <div class="offcanvas offcanvas-start d-lg-none" tabindex="-1" id="sidebarMenu" aria-labelledby="mobile-title">
+        <div class="offcanvas-header"><h5 id="mobile-title">Workspace</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close menu"></button></div>
+        <div class="offcanvas-body p-0">{% include 'dashboard/_sidebar.html' with mobile=True %}</div>
+    </div>{% endif %}
+    <div id="workspace" tabindex="-1"></div>
+    {% if messages %}<div class="alerts" aria-live="polite">
+    {% for message in messages %}<div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags|default:'info' }}{% endif %} alert-dismissible shadow-sm" role="alert">{{ message }}
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Dismiss"></button></div>{% endfor %}</div>{% endif %}
     {% block layout %}
-    <main class="container py-5">
-        {% if messages %}
-            {% for message in messages %}
-                <div class="alert alert-{{ message.tags }} alert-dismissible fade show border-0 shadow-sm" role="alert">
-                    {{ message }}
-                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                </div>
-            {% endfor %}
-        {% endif %}
-        
-        {% block content %}
-        {% endblock %}
-    </main>
+    <main class="container py-5">{% block content %}{% endblock %}</main>
     {% endblock layout %}
-
-    <!-- Bootstrap JS Bundle -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    
-    <!-- Theme Toggle Logic -->
-    <script>
-        // Loader logic
-        window.addEventListener('load', function() {
-            document.body.classList.add('loaded');
-        });
-
-        const getStoredTheme = () => localStorage.getItem('theme');
-        const setStoredTheme = theme => localStorage.setItem('theme', theme);
-        const getPreferredTheme = () => {
-            const storedTheme = getStoredTheme();
-            if (storedTheme) {
-                return storedTheme;
-            }
-            return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-        };
-
-        const setTheme = theme => {
-            document.documentElement.setAttribute('data-bs-theme', theme);
-            const themeIcon = document.getElementById('themeIcon');
-            if (theme === 'dark') {
-                themeIcon.classList.remove('bi-moon-fill');
-                themeIcon.classList.add('bi-sun-fill');
-            } else {
-                themeIcon.classList.remove('bi-sun-fill');
-                themeIcon.classList.add('bi-moon-fill');
-            }
-        };
-
-        setTheme(getPreferredTheme());
-
-        document.getElementById('themeToggle').addEventListener('click', () => {
-            const currentTheme = document.documentElement.getAttribute('data-bs-theme');
-            const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
-            setStoredTheme(newTheme);
-            setTheme(newTheme);
-        });
-    </script>
-    
-    
-    
+    <script src="{% static 'app.js' %}"></script>
     {% block extra_js %}{% endblock %}
 </body>
 </html>

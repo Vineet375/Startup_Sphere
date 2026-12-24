@@ -9,12 +9,13 @@
                 <h4 class="fw-bold mb-1">Team Chat - {{ startup.name }}</h4>
                 <p class="text-muted small mb-0">Collaborate with your team</p>
             </div>
-            <a href="{% url 'incubator:team_list' %}" class="btn btn-outline-secondary btn-sm">Back to Team</a>
+            <a href="{% url 'incubator:team_list_id' startup.id %}" class="btn btn-outline-secondary btn-sm">Back to Team</a>
         </div>
 
         <div class="card border-0 shadow-sm d-flex flex-column" style="height: 60vh;">
             <div class="card-body p-4 flex-grow-1 overflow-auto bg-body-tertiary" id="chat-box">
-                {% for msg in messages_qs %}
+                {% include "_pagination.html" with page=messages_qs %}
+        {% for msg in messages_qs %}
                     <div class="d-flex flex-column mb-3 {% if msg.sender == request.user %}align-items-end{% else %}align-items-start{% endif %}">
                         <small class="text-muted mb-1">{{ msg.sender.username }} &bull; {{ msg.timestamp|date:"M d, g:i a" }}</small>
                         <div class="p-3 rounded {% if msg.sender == request.user %}bg-primary text-white{% else %}bg-white border{% endif %}" style="max-width: 75%;">
@@ -30,7 +31,7 @@
             <div class="card-footer bg-white border-top p-3">
                 <form method="post" class="d-flex gap-2">
                     {% csrf_token %}
-                    <input type="text" name="content" class="form-control rounded-pill bg-body-tertiary border-0 px-4" placeholder="Type your message..." required autocomplete="off">
+                    <input type="text" name="content" maxlength="4000" class="form-control rounded-pill bg-body-tertiary border-0 px-4" placeholder="Type your message..." required autocomplete="off">
                     <button type="submit" class="btn btn-primary rounded-circle" style="width: 45px; height: 45px;">
                         <i class="bi bi-send-fill"></i>
                     </button>

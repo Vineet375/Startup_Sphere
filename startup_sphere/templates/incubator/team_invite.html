@@ -11,7 +11,7 @@
                 <div class="mb-3">
                     <label class="form-label fw-medium">Email Address</label>
                     {{ form.email }}
-                    <small class="text-muted d-block mt-1">If they already have an account, they'll be added immediately. Otherwise, an invitation will be recorded.</small>
+                    <small class="text-muted d-block mt-1">Members join after accepting a private invitation. Links expire after seven days.</small>
                     {% if form.email.errors %}
                         <div class="text-danger small mt-1">{{ form.email.errors }}</div>
                     {% endif %}

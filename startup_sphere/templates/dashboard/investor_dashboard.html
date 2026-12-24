@@ -4,15 +4,7 @@
 <div class="d-flex" style="min-height: calc(100vh - 65px);">
     {% include 'dashboard/_sidebar.html' %}
     <main class="flex-grow-1 p-4 bg-body" style="overflow-y: auto;">
-        <div class="d-flex justify-content-between align-items-center mb-4">
-            <h4 class="fw-bold mb-0">Welcome, {{ request.user.username }}</h4>
-            {% if not profile_exists %}
-            <a href="{% url 'incubator:investor_profile_edit' %}" class="btn btn-primary fw-medium">Complete Your Profile</a>
-            {% else %}
-            <a href="{% url 'incubator:investor_directory' %}" class="btn btn-outline-primary fw-medium">Find Startups</a>
-            {% endif %}
-        </div>
-
+        {% include 'dashboard/_welcome.html' %}
         <div class="row g-4">
             <div class="col-md-8">
                 <div class="card border-0 shadow-sm mb-4">

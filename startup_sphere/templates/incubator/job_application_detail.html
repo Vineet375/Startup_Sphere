@@ -30,12 +30,14 @@
                         {% endif %}
                     </div>
                     
-                    {% if app.cover_letter %}
+                    {% if is_applicant and app.status != 'hired' and app.status != 'rejected' and app.status != 'withdrawn' %}
+<form method="post" class="my-3">{% csrf_token %}<button class="btn btn-outline-danger btn-sm" name="status" value="withdrawn">Withdraw application</button></form>{% endif %}
+{% if app.cover_letter %}
                     <h6 class="fw-bold mb-2">Cover Letter</h6>
                     <div class="p-3 bg-body rounded text-muted mb-4" style="white-space: pre-wrap;">{{ app.cover_letter }}</div>
                     {% endif %}
                     
-                    {% if is_owner %}
+                    {% if is_owner and app.status != 'hired' and app.status != 'rejected' and app.status != 'withdrawn' %}
                     <div class="border-top pt-4 mt-4">
                         <h6 class="fw-bold mb-3">Update Application Status</h6>
                         <form method="post" class="d-flex flex-wrap gap-2">
@@ -55,7 +57,7 @@
                 <div class="card p-3 border-0 shadow-sm mb-4">
                     <div class="d-flex justify-content-between align-items-center mb-3">
                         <h6 class="fw-bold mb-0">Interviews</h6>
-                        {% if is_owner %}
+                        {% if is_owner and app.status != 'hired' and app.status != 'rejected' and app.status != 'withdrawn' %}
                         <a href="{% url 'incubator:interview_create' app.id %}" class="btn btn-sm btn-primary">Schedule</a>
                         {% endif %}
                     </div>
@@ -68,7 +70,13 @@
                                 <span class="badge bg-secondary bg-opacity-10 text-muted">{{ interview.get_status_display }}</span>
                             </div>
                             <small class="text-muted d-block">{{ interview.get_meeting_type_display }} • {{ interview.duration }}m</small>
-                            {% if interview.meeting_link %}
+                            {% if is_owner and interview.status == 'scheduled' %}
+<form method="post" action="{% url 'incubator:interview_update' interview.pk %}" class="d-flex flex-wrap gap-2 my-2">{% csrf_token %}
+<a href="{% url 'incubator:interview_update' interview.pk %}" class="btn btn-outline-primary btn-sm">Reschedule</a>
+<button class="btn btn-outline-success btn-sm" name="action" value="completed">Complete</button>
+<button class="btn btn-outline-danger btn-sm" name="action" value="cancelled">Cancel</button></form>{% endif %}
+{% if interview.location %}<p>{{ interview.location }}</p>{% endif %}
+{% if interview.meeting_link and interview.status == 'scheduled' %}
                             <a href="{{ interview.meeting_link }}" target="_blank" class="small mt-1 d-inline-block">Join Link</a>
                             {% endif %}
                         </li>

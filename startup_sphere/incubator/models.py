@@ -60,6 +60,10 @@ class Idea(models.Model):
     target_audience = models.CharField(max_length=200, blank=True, null=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='draft')
     submitted_at = models.DateTimeField(null=True, blank=True)
+    decision_at = models.DateTimeField(null=True, blank=True)
+    decision_reason = models.TextField(blank=True)
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                 on_delete=models.SET_NULL, related_name='decisions')
     under_review_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -96,6 +100,7 @@ class Milestone(models.Model):
 
 class Activity(models.Model):
     ACTIVITY_TYPES = (
+        ('idea_decision', 'Idea decision'),
         ('startup_registered', 'Startup Registered'),
         ('mentor_assigned', 'Mentor Assigned'),
         ('mentor_changed', 'Mentor Changed'),
@@ -155,6 +160,25 @@ class Activity(models.Model):
 
 class Notification(models.Model):
     NOTIFICATION_TYPES = (
+        ('collaboration_accepted', 'Collaboration Accepted'),
+        ('collaboration_received', 'Collaboration Received'),
+        ('collaboration_rejected', 'Collaboration Rejected'),
+        ('direct_message', 'Direct Message'),
+        ('event_cancelled_notify', 'Event Cancelled Notify'),
+        ('event_registered', 'Event Registered'),
+        ('funding_application_accepted', 'Funding Application Accepted'),
+        ('funding_application_received', 'Funding Application Received'),
+        ('funding_application_rejected', 'Funding Application Rejected'),
+        ('funding_application_reviewing', 'Funding Application Reviewing'),
+        ('funding_meeting_cancelled', 'Funding Meeting Cancelled'),
+        ('funding_meeting_scheduled', 'Funding Meeting Scheduled'),
+        ('idea_decision', 'Idea Decision'),
+        ('interview_scheduled', 'Interview Scheduled'),
+        ('interview_updated', 'Interview Updated'),
+        ('invitation', 'Invitation'),
+        ('job_application_received', 'Job Application Received'),
+        ('job_application_status_changed', 'Job Application Status Changed'),
+        ('team_message', 'Team Message'),
         ('mentor_assigned', 'Mentor Assigned'),
         ('mentor_changed', 'Mentor Changed'),
         ('startup_status_changed', 'Startup Status Changed'),
@@ -177,7 +201,8 @@ class Notification(models.Model):
     is_read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
-    ordering = ['-created_at']
+    class Meta:
+        ordering = ['-created_at', '-pk']
 
     def __str__(self):
         return f"Notification for {self.recipient.username}: {self.title}"
@@ -212,6 +237,13 @@ class TeamMember(models.Model):
     joined_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['startup', 'user'], name='unique_team_user'),
+            models.UniqueConstraint(models.F('startup'), models.functions.Lower('invited_email'),
+                                    condition=models.Q(status='pending'), name='unique_pending_email'),
+        ]
+
     def __str__(self):
         if self.user:
             return f"{self.user.username} - {self.startup.name}"
@@ -232,6 +264,7 @@ class Document(models.Model):
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True, null=True)
     category = models.CharField(max_length=50, choices=CATEGORY_CHOICES, default='other')
+    share_with_investors = models.BooleanField(default=False)
     file = models.FileField(
         upload_to='startup_documents/',
         validators=[FileExtensionValidator(allowed_extensions=['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'])]
@@ -261,7 +294,8 @@ class Evaluation(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    constraints = [
+    class Meta:
+        constraints = [
             models.UniqueConstraint(fields=['startup', 'evaluator'], name='unique_evaluation')
         ]
 
@@ -312,7 +346,8 @@ class Event(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    ordering = ['start_datetime']
+    class Meta:
+        ordering = ['start_datetime', 'pk']
 
     def __str__(self):
         return f"{self.title} - {self.get_status_display()}"
@@ -331,7 +366,8 @@ class EventParticipation(models.Model):
     registered_at = models.DateTimeField(auto_now_add=True)
     attended_at = models.DateTimeField(null=True, blank=True)
 
-    constraints = [
+    class Meta:
+        constraints = [
             models.UniqueConstraint(fields=['event', 'participant'], name='unique_event_participation')
         ]
 
@@ -371,7 +407,12 @@ class CollaborationRequest(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     responded_at = models.DateTimeField(null=True, blank=True)
 
-    ordering = ['-created_at']
+    class Meta:
+        ordering = ['-created_at', '-pk']
+        constraints = [
+            models.UniqueConstraint(fields=['requester', 'recipient'], condition=models.Q(status='pending'),
+                                    name='unique_pending_collaboration'),
+        ]
 
     def __str__(self):
         return f"From {self.requester.username} to {self.recipient.username} - {self.get_status_display()}"
@@ -463,6 +504,11 @@ class FundingApplication(models.Model):
     responded_at = models.DateTimeField(null=True, blank=True)
 
     
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['funding_round', 'investor'], name='unique_funding_application'),
+        ]
 
     def __str__(self):
         return f"{self.investor.username} -> {self.funding_round.round_name}"
@@ -563,7 +609,8 @@ class JobApplication(models.Model):
     applied_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    constraints = [
+    class Meta:
+        constraints = [
             models.UniqueConstraint(fields=['job', 'applicant'], name='unique_job_application')
         ]
 
@@ -606,7 +653,8 @@ class DirectMessage(models.Model):
     timestamp = models.DateTimeField(auto_now_add=True)
     is_read = models.BooleanField(default=False)
 
-    ordering = ['timestamp']
+    class Meta:
+        ordering = ['timestamp', 'pk']
 
     def __str__(self):
         return f"Msg from {self.sender.username} at {self.timestamp}"
@@ -618,4 +666,5 @@ class TeamMessage(models.Model):
     content = models.TextField()
     timestamp = models.DateTimeField(auto_now_add=True)
 
-    ordering = ['timestamp']
+    class Meta:
+        ordering = ['timestamp', 'pk']

@@ -4,32 +4,31 @@
 <div class="d-flex" style="min-height: calc(100vh - 65px);">
     {% include 'dashboard/_sidebar.html' %}
     <main class="flex-grow-1 p-4" style="overflow-y: auto;">
-        <h4 class="fw-bold mb-4">Platform Admin Dashboard</h4>
-        
+        {% include 'dashboard/_welcome.html' %}
         <div class="row g-4 mb-4">
             <div class="col-md-3">
-                <div class="card p-3 h-100 shadow-sm border-0 bg-primary text-white">
+                <div class="card p-3 h-100 shadow-sm border-0 metric">
                     <h6 class="fw-bold mb-2">Users</h6>
                     <h2 class="mb-0">{{ total_users }}</h2>
                     <small>{{ founders_count }} Founders | {{ mentors_count }} Mentors</small>
                 </div>
             </div>
             <div class="col-md-3">
-                <div class="card p-3 h-100 shadow-sm border-0 bg-success text-white">
+                <div class="card p-3 h-100 shadow-sm border-0 metric">
                     <h6 class="fw-bold mb-2">Startups</h6>
                     <h2 class="mb-0">{{ total_startups }}</h2>
                     <small>{{ active_startups }} Active/Graduated</small>
                 </div>
             </div>
             <div class="col-md-3">
-                <div class="card p-3 h-100 shadow-sm border-0 bg-warning text-body">
+                <div class="card p-3 h-100 shadow-sm border-0 metric">
                     <h6 class="fw-bold mb-2">Ideas</h6>
                     <h2 class="mb-0">{{ total_ideas }}</h2>
                     <small>{{ pending_ideas }} Pending Review</small>
                 </div>
             </div>
             <div class="col-md-3">
-                <div class="card p-3 h-100 shadow-sm border-0 bg-info text-body">
+                <div class="card p-3 h-100 shadow-sm border-0 metric">
                     <h6 class="fw-bold mb-2">Events</h6>
                     <h2 class="mb-0">{{ total_events }}</h2>
                     <small>{{ upcoming_events }} Upcoming</small>
@@ -75,6 +74,12 @@
                     </ul>
                 </div>
             </div>
+        </div>
+    <div class="row g-3 mt-2">
+          <div class="col-md-6"><section class="card p-4"><h5>Funding activity</h5><strong class="fs-3">USD {{ total_raised|floatformat:2 }}</strong><p class="text-muted">Committed across {{ total_rounds }} rounds · {{ open_rounds }} open</p>
+          <span>{{ total_funding_apps }} applications · {{ pending_funding_apps }} pending · {{ total_meetings }} meetings</span></section></div>
+          <div class="col-md-6"><section class="card p-4"><h5>Hiring activity</h5><strong class="fs-3">{{ published_jobs }} open roles</strong><p class="text-muted">{{ total_job_apps }} applications across {{ total_jobs }} postings</p>
+          <span>{{ shortlisted_job_apps }} shortlisted · {{ total_interviews }} interviews</span></section></div>
         </div>
     </main>
 </div>

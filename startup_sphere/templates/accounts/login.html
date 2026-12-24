@@ -22,13 +22,13 @@
                 <div class="mb-3">
                     <div class="d-flex justify-content-between align-items-center">
                         <label for="id_password" class="form-label fw-medium mb-0">Password</label>
-                        <a href="#" class="text-primary small text-decoration-none fw-medium">Forgot Password?</a>
+                        <a href="{% url 'accounts:reset' %}" class="text-primary small text-decoration-none fw-medium">Forgot Password?</a>
                     </div>
                     <div class="input-group mt-2">
                         <input type="password" name="password" class="form-control border-end-0" id="id_password" required>
-                        <span class="input-group-text bg-body border-start-0 text-muted" style="cursor: pointer;" onclick="togglePassword('id_password', this)">
+                        <button type="button" aria-label="Toggle password visibility" class="input-group-text bg-body border-start-0 text-muted" style="cursor: pointer;" onclick="togglePassword('id_password', this)">
                             <i class="bi bi-eye-slash"></i>
-                        </span>
+                        </button>
                     </div>
                 </div>
                 
@@ -42,7 +42,7 @@
             </form>
             
             <div class="text-center mt-4">
-                <p class="text-muted small">Don't have an account? <a href="{% url 'accounts:register' %}" class="text-primary text-decoration-none fw-medium">Sign up</a></p>
+                <p class="text-muted small">Don't have an account? <a href="{% url 'accounts:register' %}{% if next %}?next={{ next|urlencode }}{% endif %}" class="text-primary text-decoration-none fw-medium">Sign up</a></p>
             </div>
         </div>
     </div>

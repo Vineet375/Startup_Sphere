@@ -19,7 +19,7 @@
                     </div>
                     
                     <form method="post">
-                        {% csrf_token %}
+                        {% csrf_token %}{{ form.non_field_errors }}
                         
                         <div class="mb-3">
                             <label for="{{ form.title.id_for_label }}" class="form-label fw-medium">Idea Title</label>

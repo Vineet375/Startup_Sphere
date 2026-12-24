@@ -1,7 +1,11 @@
+from core.uploads import validate_attachment, validate_image
 from django import forms
 from .models import Startup, Idea, Feedback, Milestone, TeamMember, Document
 
 class StartupForm(forms.ModelForm):
+    def clean_logo(self):
+        return validate_image(self.cleaned_data.get('logo'))
+
     class Meta:
         model = Startup
         fields = ['name', 'tagline', 'stage', 'category', 'logo']
@@ -86,7 +90,7 @@ class TeamMemberUpdateForm(forms.ModelForm):
 class DocumentForm(forms.ModelForm):
     class Meta:
         model = Document
-        fields = ['title', 'description', 'category', 'file']
+        fields = ['title', 'description', 'category', 'file', 'share_with_investors']
         widgets = {
             'description': forms.Textarea(attrs={'rows': 3}),
         }
@@ -96,33 +100,16 @@ class DocumentForm(forms.ModelForm):
         for field in self.fields.values():
             field.widget.attrs.update({'class': 'form-control'})
         self.fields['category'].widget.attrs.update({'class': 'form-select'})
+        self.fields['share_with_investors'].widget.attrs['class'] = 'form-check-input'
 
     def clean_file(self):
-        file = self.cleaned_data.get('file', False)
-        if file:
-            if file.size > 5 * 1024 * 1024:
-                raise ValidationError("Document file too large ( > 5MB ).")
-            # We also rely on FileExtensionValidator in the model for extension validation.
-            
-            # Simple content type check
-            allowed_content_types = [
-                'application/pdf', 
-                'application/msword', 
-                'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-                'application/vnd.ms-excel',
-                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                'application/vnd.ms-powerpoint',
-                'application/vnd.openxmlformats-officedocument.presentationml.presentation'
-            ]
-            content_type = getattr(file, 'content_type', '')
-            # If content_type is provided and not in allowed list, raise validation error.
-            # But sometimes browsers send generic content types, so we can't be too strict.
-            # We'll stick to basic checking if it exists.
-            if content_type and content_type not in allowed_content_types and 'application/octet-stream' not in content_type:
-                # We won't raise error on octet-stream because some OS might just default to it, but we rely on extension.
-                pass
-                
-        return file
+        return validate_attachment(self.cleaned_data.get('file'))
+
+    def clean(self):
+        data = super().clean()
+        if data.get('category') != 'pitch_deck':
+            data['share_with_investors'] = False
+        return data
 
 from .models import Evaluation
 
@@ -155,8 +142,8 @@ class EventForm(forms.ModelForm):
         model = Event
         fields = ['title', 'description', 'event_type', 'start_datetime', 'end_datetime', 'venue', 'meeting_link', 'capacity']
         widgets = {
-            'start_datetime': forms.DateTimeInput(attrs={'type': 'datetime-local', 'class': 'form-control'}),
-            'end_datetime': forms.DateTimeInput(attrs={'type': 'datetime-local', 'class': 'form-control'}),
+            'start_datetime': forms.DateTimeInput(format='%Y-%m-%dT%H:%M', attrs={'type': 'datetime-local', 'class': 'form-control'}),
+            'end_datetime': forms.DateTimeInput(format='%Y-%m-%dT%H:%M', attrs={'type': 'datetime-local', 'class': 'form-control'}),
             'title': forms.TextInput(attrs={'class': 'form-control'}),
             'description': forms.Textarea(attrs={'class': 'form-control', 'rows': 4}),
             'event_type': forms.Select(attrs={'class': 'form-select'}),
@@ -170,6 +157,10 @@ class EventForm(forms.ModelForm):
         start = cleaned_data.get('start_datetime')
         end = cleaned_data.get('end_datetime')
         
+        if cleaned_data.get('capacity') == 0:
+            self.add_error('capacity', 'Use a positive capacity or leave blank for unlimited seats.')
+        if start and start <= timezone.now() and not self.instance.pk:
+            self.add_error('start_datetime', 'Choose a future date and time.')
         if start and end and start >= end:
             raise forms.ValidationError("End datetime must be after start datetime.")
             
@@ -188,6 +179,13 @@ class CollaborationRequestForm(forms.ModelForm):
 from .models import InvestorProfile, FundingRound, FundingApplication, InvestorMeeting, JobPosting, JobApplication, Interview
 
 class InvestorProfileForm(forms.ModelForm):
+    def clean(self):
+        data = super().clean()
+        low, high = data.get('min_investment'), data.get('max_investment')
+        if low is not None and high is not None and low > high:
+            self.add_error('max_investment', 'Maximum investment must cover the minimum.')
+        return data
+
     class Meta:
         model = InvestorProfile
         exclude = ['user', 'created_at', 'updated_at']
@@ -238,6 +236,17 @@ class FundingRoundForm(forms.ModelForm):
         return cleaned_data
 
 class FundingApplicationForm(forms.ModelForm):
+    def __init__(self, *args, minimum=0, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.minimum = minimum
+        self.fields['requested_amount'].widget.attrs['min'] = minimum
+
+    def clean_requested_amount(self):
+        amount = self.cleaned_data['requested_amount']
+        if amount < self.minimum:
+            raise ValidationError('Enter at least the minimum for this round.')
+        return amount
+
     class Meta:
         model = FundingApplication
         fields = ['requested_amount', 'message']
@@ -246,12 +255,26 @@ class FundingApplicationForm(forms.ModelForm):
             'message': forms.Textarea(attrs={'class': 'form-control', 'rows': 4}),
         }
 
-class InvestorMeetingForm(forms.ModelForm):
+class ScheduleForm(forms.ModelForm):
+    def clean(self):
+        data = super().clean()
+        if data.get('scheduled_at') and data['scheduled_at'] <= timezone.now():
+            self.add_error('scheduled_at', 'Choose a future date and time (UTC).')
+        if data.get('duration') == 0:
+            self.add_error('duration', 'Use at least one minute.')
+        if data.get('meeting_type') == 'online' and not data.get('meeting_link'):
+            self.add_error('meeting_link', 'Provide a meeting link.')
+        if data.get('meeting_type') == 'in_person' and not data.get('location'):
+            self.add_error('location', 'Provide a location.')
+        return data
+
+
+class InvestorMeetingForm(ScheduleForm):
     class Meta:
         model = InvestorMeeting
         exclude = ['funding_application', 'organizer', 'status', 'created_at', 'updated_at']
         widgets = {
-            'scheduled_at': forms.DateTimeInput(attrs={'class': 'form-control', 'type': 'datetime-local'}),
+            'scheduled_at': forms.DateTimeInput(format='%Y-%m-%dT%H:%M', attrs={'class': 'form-control', 'type': 'datetime-local'}),
             'duration': forms.NumberInput(attrs={'class': 'form-control'}),
             'meeting_type': forms.Select(attrs={'class': 'form-select'}),
             'meeting_link': forms.URLInput(attrs={'class': 'form-control'}),
@@ -284,12 +307,15 @@ class JobPostingForm(forms.ModelForm):
         s_min = cleaned_data.get('salary_min')
         s_max = cleaned_data.get('salary_max')
         
-        if s_min and s_max and s_min > s_max:
+        if s_min is not None and s_max is not None and s_min > s_max:
             raise forms.ValidationError("Minimum salary cannot be greater than maximum salary.")
             
         return cleaned_data
 
 class JobApplicationForm(forms.ModelForm):
+    def clean_resume(self):
+        return validate_attachment(self.cleaned_data['resume'])
+
     class Meta:
         model = JobApplication
         fields = ['resume', 'cover_letter', 'portfolio_url']
@@ -299,12 +325,12 @@ class JobApplicationForm(forms.ModelForm):
             'portfolio_url': forms.URLInput(attrs={'class': 'form-control'}),
         }
 
-class InterviewForm(forms.ModelForm):
+class InterviewForm(ScheduleForm):
     class Meta:
         model = Interview
         exclude = ['application', 'interviewer', 'status', 'created_at', 'updated_at']
         widgets = {
-            'scheduled_at': forms.DateTimeInput(attrs={'class': 'form-control', 'type': 'datetime-local'}),
+            'scheduled_at': forms.DateTimeInput(format='%Y-%m-%dT%H:%M', attrs={'class': 'form-control', 'type': 'datetime-local'}),
             'duration': forms.NumberInput(attrs={'class': 'form-control'}),
             'meeting_type': forms.Select(attrs={'class': 'form-select'}),
             'meeting_link': forms.URLInput(attrs={'class': 'form-control'}),

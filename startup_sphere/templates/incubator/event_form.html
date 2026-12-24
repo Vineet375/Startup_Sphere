@@ -9,7 +9,7 @@
                 <div class="card p-4 shadow-sm border-0">
                     <h4 class="fw-bold mb-4">{{ title }}</h4>
                     <form method="post">
-                        {% csrf_token %}
+                        {% csrf_token %}<p class="form-text">All dates and times are in UTC.</p>
                         {% if form.non_field_errors %}
                         <div class="alert alert-danger">{{ form.non_field_errors }}</div>
                         {% endif %}

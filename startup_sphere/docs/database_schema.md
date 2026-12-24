@@ -1,70 +1,37 @@
-# Database Schema & ER Diagram
+# Application data model
 
-This document details the database schema for the StartupSphere project (Checkpoint 1 phase).
-
-## Entity-Relationship Diagram
+Django migrations in core and incubator define the schema. Standard Django auth, admin, session and migration tables are omitted here.
 
 ```mermaid
 erDiagram
-    USER ||--o| STARTUP : "founds"
-    
-    USER {
-        int id PK
-        string username
-        string password
-        string email
-        string first_name
-        string last_name
-        string role "admin, founder, mentor, investor, applicant"
-        string avatar
-        string bio
-        string phone_number
-    }
-    
-    STARTUP {
-        int id PK
-        int founder_id FK
-        string name
-        string tagline
-        string problem_statement
-        string proposed_solution
-        string stage
-        string category
-        string logo
-        datetime created_at
-        datetime updated_at
-    }
+    User ||--o| Startup : owns
+    User o|--o{ Startup : mentors
+    User o|--o{ TeamMember : joins
+    Startup ||--o{ TeamMember : includes
+    Startup ||--o{ Idea : proposes
+    Idea ||--o{ Feedback : receives
+    Startup ||--o{ Evaluation : receives
+    Startup ||--o{ Milestone : tracks
+    Startup ||--o{ Activity : logs
+    Startup ||--o{ Document : stores
+    Startup ||--o{ TeamMessage : contains
+    User ||--o{ Notification : receives
+    User ||--o{ EventParticipation : registers
+    Event ||--o{ EventParticipation : tracks
+    User ||--o{ CollaborationRequest : sends
+    User ||--o{ CollaborationRequest : receives
+    CollaborationRequest ||--o{ DirectMessage : contains
+    User ||--o| InvestorProfile : publishes
+    Startup ||--o{ FundingRound : raises
+    FundingRound ||--o{ FundingApplication : receives
+    User ||--o{ FundingApplication : offers
+    FundingApplication ||--o{ InvestorMeeting : schedules
+    Startup ||--o{ JobPosting : publishes
+    JobPosting ||--o{ JobApplication : receives
+    User ||--o{ JobApplication : submits
+    JobApplication ||--o{ Interview : schedules
 ```
 
-## Schema Details
+User email uniqueness ignores case for nonempty values. Pending invitations may have an email without a linked account. Idea holds the problem, solution, submission, review and final decision. A deleted organizer or uploader may leave a null reference.
 
-### 1. `core_user` (Custom User Model)
-Inherits from Django's `AbstractUser`.
-
-| Field | Type | Constraints | Description |
-|-------|------|-------------|-------------|
-| id | Integer | PK | Primary Key |
-| username | String | Unique | Login identifier |
-| email | String | - | Email address |
-| password | String | - | Hashed password |
-| role | String | default='founder' | User Role: Admin, Founder, Mentor, Investor, Applicant |
-| avatar | Image | null, blank | Profile picture |
-| bio | Text | max=500 | Short biography |
-| phone_number | String | max=15 | Contact number |
-
-### 2. `incubator_startup`
-Represents a startup profile created by a Founder.
-
-| Field | Type | Constraints | Description |
-|-------|------|-------------|-------------|
-| id | Integer | PK | Primary Key |
-| founder | Integer | FK, OneToOne | Link to `core_user` (Founder) |
-| name | String | max=200 | Startup Name |
-| tagline | String | max=250 | Short description |
-| problem_statement| Text | - | Detailed problem being solved |
-| proposed_solution| Text | - | Detailed solution offered |
-| stage | String | default='idea'| Current stage (idea, prototype, seed, etc.) |
-| category | String | default='other'| Industry category |
-| logo | Image | null, blank | Startup logo |
-| created_at | DateTime| auto_now_add | Creation timestamp |
-| updated_at | DateTime| auto_now | Last update timestamp |
+PostgreSQL uses core.StoredFile to store file bytes keyed by storage name. User.avatar, Startup.logo, Document.file and JobApplication.resume keep those names. SQLite development stores the files under media instead. Application views authorize access before streaming. Back up the file store and its referring records together.

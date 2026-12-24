@@ -11,7 +11,7 @@
             </div>
             
             <form method="post">
-                {% csrf_token %}
+                {% csrf_token %}{{ form.non_field_errors }}
                 
                 <div class="alert alert-info py-2 small">
                     <i class="bi bi-info-circle me-1"></i> Rate the startup across these 5 dimensions on a scale of 1 to 10. The overall score will be calculated automatically.

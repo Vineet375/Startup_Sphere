@@ -1,0 +1,24 @@
+<header class="welcome mb-4">
+  <div class="welcome-text">
+    <div class="eyebrow"><i class="bi bi-grid-1x2"></i> {{ user.get_role_display }} workspace <span>·</span> {% now "D, j M" %}</div>
+    <h1>{% if user.role == 'admin' %}Platform Admin Dashboard{% else %}Welcome back, {{ user.first_name|default:user.username }}{% endif %}</h1>
+    {% if user.role == 'founder' %}
+      {% if startup %}<p>{{ startup.name }} · {{ team_members }} member{{ team_members|pluralize }} · {{ progress_percentage }}% of milestones complete</p>
+      <a href="{% url 'incubator:startup_detail_id' startup.pk %}" class="btn">Open workspace</a>
+      {% else %}<p>Start by creating your startup profile.</p><a href="{% url 'incubator:register_startup' %}" class="btn">Register startup</a>{% endif %}
+    {% elif user.role == 'mentor' %}
+      <p>{{ pending_reviews }} idea{{ pending_reviews|pluralize }} awaiting review across {{ mentored_startups|length }} startup{{ mentored_startups|length|pluralize }}.</p>
+      {% if pending_ideas %}<a class="btn" href="{% url 'incubator:idea_detail' pending_ideas.0.pk %}">Review next idea</a>{% else %}<a class="btn" href="{% url 'incubator:event_create' %}">Create an event</a>{% endif %}
+    {% elif user.role == 'investor' %}
+      <p>{{ investment_count }} application{{ investment_count|pluralize }} · {{ meeting_count }} upcoming meeting{{ meeting_count|pluralize }}</p>
+      {% if profile_exists %}<a class="btn" href="{% url 'incubator:funding_round_list' %}">Explore rounds</a>{% else %}<a class="btn" href="{% url 'incubator:investor_profile_edit' %}">Complete your profile</a>{% endif %}
+    {% elif user.role == 'applicant' %}
+      <p>{{ application_count }} application{{ application_count|pluralize }} · {{ interview_count }} upcoming interview{{ interview_count|pluralize }}</p>
+      <a class="btn" href="{% url 'incubator:job_directory' %}">Find jobs</a>
+    {% else %}
+      <p>{{ active_startups }} active or completed startups · {{ pending_ideas }} ideas awaiting review</p>
+      <a class="btn" href="{% url 'dashboard:admin_startups' %}">Manage startups</a>
+    {% endif %}
+  </div>
+  <div class="orbits" aria-hidden="true"><i class="bi bi-{% if user.role == 'investor' %}graph-up-arrow{% elif user.role == 'mentor' %}compass{% elif user.role == 'applicant' %}briefcase{% elif user.role == 'admin' %}layers{% else %}rocket-takeoff{% endif %}"></i></div>
+</header>

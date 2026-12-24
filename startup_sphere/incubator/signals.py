@@ -5,6 +5,8 @@ from .models import Startup, Activity, Notification
 
 @receiver(pre_save, sender=Startup)
 def capture_startup_state(sender, instance, **kwargs):
+    if kwargs.get('raw'):
+        return
     if instance.pk:
         try:
             old_instance = Startup.objects.get(pk=instance.pk)
@@ -19,6 +21,8 @@ def capture_startup_state(sender, instance, **kwargs):
 
 @receiver(post_save, sender=Startup)
 def log_startup_changes(sender, instance, created, **kwargs):
+    if kwargs.get('raw'):
+        return
     if created:
         pass
     else:
@@ -110,3 +114,47 @@ def log_startup_changes(sender, instance, created, **kwargs):
                     notification_type='startup_status_changed',
                     link_url=startup_url
                 )
+
+
+from django.db import transaction
+from django.db.models.signals import post_delete
+from .models import Document, JobApplication
+from core.models import User
+
+
+def remove_unused(field, sender, name):
+    if field and not sender.objects.filter(**{name: field.name}).exists():
+        field.storage.delete(field.name)
+
+
+@receiver(post_delete, sender=Document)
+@receiver(post_delete, sender=JobApplication)
+@receiver(post_delete, sender=Startup)
+@receiver(post_delete, sender=User)
+def remove_upload(sender, instance, **kwargs):
+    name = {Document: 'file', JobApplication: 'resume', Startup: 'logo', User: 'avatar'}[sender]
+    field = getattr(instance, name)
+    if field:
+        transaction.on_commit(lambda: remove_unused(field, sender, name))
+
+
+@receiver(pre_save, sender=Document)
+@receiver(pre_save, sender=Startup)
+@receiver(pre_save, sender=User)
+def remember_upload(sender, instance, raw, **kwargs):
+    if instance.pk and not raw:
+        name = {Document: 'file', Startup: 'logo', User: 'avatar'}[sender]
+        old = sender.objects.only(name).filter(pk=instance.pk).first()
+        if old:
+            instance._previous_file = (name, getattr(old, name))
+
+
+@receiver(post_save, sender=Document)
+@receiver(post_save, sender=Startup)
+@receiver(post_save, sender=User)
+def replace_upload(sender, instance, **kwargs):
+    previous = getattr(instance, '_previous_file', None)
+    if previous:
+        name, old = previous
+        if old and old.name != getattr(instance, name).name:
+            transaction.on_commit(lambda: remove_unused(old, sender, name))

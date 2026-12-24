@@ -1,0 +1,5 @@
+{% extends 'base.html' %}{% block content %}
+<div class="card auth-card p-4 mx-auto"><h2>Join {{ member.startup.name }}?</h2>
+<p>You have been invited as {{ member.get_position_display }}.</p>
+<form method="post">{% csrf_token %}<button class="btn btn-primary" name="action" value="accept">Join team</button>
+<button class="btn btn-outline-secondary" name="action" value="decline">Decline</button></form></div>{% endblock %}

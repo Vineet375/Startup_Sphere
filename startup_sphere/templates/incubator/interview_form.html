@@ -10,7 +10,7 @@
                     <h5 class="fw-bold mb-2">Schedule Interview</h5>
                     <p class="text-muted small mb-4">For candidate {{ app.applicant.username }}</p>
                     <form method="post">
-                        {% csrf_token %}
+                        {% csrf_token %}{{ form.non_field_errors }}<p class="form-text">All dates and times are in UTC.</p>
                         <div class="row g-3">
                             {% for field in form %}
                             <div class="col-md-12">

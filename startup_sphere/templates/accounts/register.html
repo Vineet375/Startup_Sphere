@@ -53,7 +53,9 @@
             input.classList.add('border-end-0');
             
             // Create toggle button
-            const toggleBtn = document.createElement('span');
+            const toggleBtn = document.createElement('button');
+            toggleBtn.type = 'button';
+            toggleBtn.setAttribute('aria-label', 'Toggle password visibility');
             toggleBtn.className = 'input-group-text bg-body border-start-0 text-muted';
             toggleBtn.style.cursor = 'pointer';
             toggleBtn.innerHTML = '<i class="bi bi-eye-slash"></i>';

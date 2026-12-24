@@ -87,7 +87,18 @@
                         <p class="text-muted small">No feedback provided yet.</p>
                     {% endif %}
                     
-                    {% if feedback_form %}
+                    {% if idea.decision_at %}
+<section class="my-3"><h5>{{ idea.get_status_display }} · {{ idea.decision_at|date:"M j, Y" }}</h5>
+<p>{{ idea.decision_reason|linebreaksbr }}</p><small>{{ idea.reviewer.username }}</small></section>
+{% elif idea.status == 'under_review' %}
+{% if request.user == idea.startup.mentor or request.user.role == 'admin' %}
+<form method="post" action="{% url 'incubator:decide_idea' idea.id %}" class="my-4">{% csrf_token %}
+<label class="fw-semibold" for="decision-reason">Review decision</label>
+<textarea id="decision-reason" name="reason" maxlength="2000" required class="form-control my-2" placeholder="Explain your decision to the founder"></textarea>
+<button name="decision" value="approved" class="btn btn-success">Approve</button>
+<button name="decision" value="rejected" class="btn btn-outline-danger">Reject</button></form>
+{% endif %}{% endif %}
+{% if feedback_form %}
                         <div class="card mt-4 border-primary">
                             <div class="card-body">
                                 <h6 class="fw-bold text-primary mb-3">Leave Feedback</h6>

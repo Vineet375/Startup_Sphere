@@ -10,7 +10,7 @@
                     <h5 class="fw-bold mb-3">Send Request to {{ recipient.username }}</h5>
                     <p class="text-muted small mb-4">They will be notified of your request and can choose to accept or decline.</p>
                     <form method="post">
-                        {% csrf_token %}
+                        {% csrf_token %}{{ form.non_field_errors }}
                         <div class="mb-3">
                             <label class="form-label fw-medium">Request Type</label>
                             {{ form.request_type }}

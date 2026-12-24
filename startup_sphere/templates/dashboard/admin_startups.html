@@ -14,7 +14,7 @@
                             <th>Founder</th>
                             <th>Category</th>
                             <th>Status</th>
-                            <th>Created</th>
+                            <th>Mentor</th><th>Created</th>
                             <th>Actions</th>
                         </tr>
                     </thead>
@@ -25,6 +25,19 @@
                             <td>{{ s.founder.username }}</td>
                             <td class="text-muted small">{{ s.category|default:"-" }}</td>
                             <td><span class="badge bg-secondary">{{ s.get_incubation_status_display }}</span></td>
+                            <td>
+                              <form method="post" class="d-flex gap-2">
+                                {% csrf_token %}
+                                <input type="hidden" name="startup" value="{{ s.pk }}">
+                                <select name="mentor" aria-label="Mentor for {{ s.name }}" class="form-select form-select-sm" style="min-width:10rem">
+                                  <option value="">Unassigned</option>
+                                  {% for mentor in mentors %}
+                                    <option value="{{ mentor.pk }}" {% if s.mentor_id == mentor.pk %}selected{% endif %}>{{ mentor.username }}</option>
+                                  {% endfor %}
+                                </select>
+                                <button class="btn btn-sm btn-outline-primary">Save</button>
+                              </form>
+                            </td>
                             <td class="text-muted small">{{ s.created_at|date:"M d, Y" }}</td>
                             <td><a href="{% url 'incubator:startup_detail_id' s.id %}" class="btn btn-sm btn-outline-primary">View</a></td>
                         </tr>
@@ -33,6 +46,7 @@
                 </table>
             </div>
         </div>
-    </main>
+    {% include "_pagination.html" with page=startups %}
+        </main>
 </div>
 {% endblock %}

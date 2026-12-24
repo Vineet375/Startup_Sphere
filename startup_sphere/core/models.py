@@ -16,5 +16,19 @@ class User(AbstractUser):
     bio = models.TextField(max_length=500, blank=True)
     phone_number = models.CharField(max_length=15, blank=True)
 
+    class Meta(AbstractUser.Meta):
+        constraints = [
+            models.UniqueConstraint(models.functions.Lower('email'), condition=~models.Q(email=''),
+                                    name='unique_account_email'),
+        ]
+
     def __str__(self):
         return f"{self.username} ({self.get_role_display()})"
+
+
+class StoredFile(models.Model):
+    """Small private uploads share the database backup and transaction boundary."""
+    name = models.CharField(max_length=256, unique=True)
+    data = models.BinaryField()
+    size = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)

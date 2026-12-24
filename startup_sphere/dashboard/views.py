@@ -1,14 +1,16 @@
-from django.shortcuts import render, redirect
+from django.shortcuts import render, redirect, get_object_or_404
+from django.core.paginator import Paginator
+from django.db import transaction
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from accounts.forms import UserProfileForm
-from incubator.views import get_active_startup
+from incubator.access import get_active_startup
 from django.utils import timezone
 from core.models import User
 from django.core.exceptions import PermissionDenied
 from incubator.models import Startup, Idea, Event, EventParticipation, CollaborationRequest, Notification, Activity, Document, Evaluation
 from incubator.models import InvestorProfile, FundingRound, FundingApplication, InvestorMeeting, JobPosting, JobApplication, Interview
-from django.db.models import Sum
+from django.db.models import Sum, Q, Count
 
 @login_required
 def home(request):
@@ -23,11 +25,11 @@ def home(request):
             'investors_count': User.objects.filter(role='investor').count(),
             'applicants_count': User.objects.filter(role='applicant').count(),
             'total_startups': Startup.objects.count(),
-            'active_startups': Startup.objects.filter(incubation_status__in=['active', 'graduated']).count(),
+            'active_startups': Startup.objects.filter(incubation_status__in=['active', 'completed']).count(),
             'total_ideas': Idea.objects.count(),
             'pending_ideas': Idea.objects.filter(status='submitted').count(),
             'total_events': Event.objects.count(),
-            'upcoming_events': Event.objects.filter(start_datetime__gte=now).count(),
+            'upcoming_events': Event.objects.filter(status='upcoming', start_datetime__gte=now).count(),
             'total_collabs': CollaborationRequest.objects.count(),
             'pending_collabs': CollaborationRequest.objects.filter(status='pending').count(),
             'total_evals': Evaluation.objects.count(),
@@ -48,13 +50,17 @@ def home(request):
             'shortlisted_job_apps': JobApplication.objects.filter(status='shortlisted').count(),
             'total_interviews': Interview.objects.count(),
             
-            'recent_activities': Activity.objects.all().order_by('-created_at')[:10],
+            'recent_activities': Activity.objects.select_related('startup','user').order_by('-created_at')[:10],
             'recent_startups': Startup.objects.all().order_by('-created_at')[:5]
         }
         return render(request, 'dashboard/admin_dashboard.html', context)
         
     elif role == 'mentor':
-        mentored_startups = request.user.mentored_startups.all()
+        mentored_startups = request.user.mentored_startups.select_related('founder').annotate(
+            total_m=Count('milestones', distinct=True),
+            done_m=Count('milestones', filter=Q(milestones__status='completed'), distinct=True),
+            pending_ideas_count=Count('ideas', filter=Q(ideas__status__in=['submitted','under_review']), distinct=True)
+        )
         from django.db.models import Case, When, IntegerField
         pending_ideas = Idea.objects.filter(
             startup__in=mentored_startups, 
@@ -69,29 +75,27 @@ def home(request):
         
         pending_reviews = pending_ideas.count()
         for s in mentored_startups:
-            total_m = s.milestones.count()
-            completed_m = s.milestones.filter(status='completed').count()
-            s.progress_percentage = int((completed_m / total_m) * 100) if total_m > 0 else 0
-            s.pending_ideas_count = s.ideas.filter(status__in=['submitted', 'under_review']).count()
-        
+            s.progress_percentage = int(100 * s.done_m / s.total_m) if s.total_m else 0
         context = {
             'mentored_startups': mentored_startups,
             'pending_reviews': pending_reviews,
             'pending_ideas': pending_ideas,
-            'upcoming_events': Event.objects.filter(start_datetime__gte=now).order_by('start_datetime')[:3],
-            'my_events': EventParticipation.objects.filter(participant=request.user, status='registered', event__start_datetime__gte=now).order_by('event__start_datetime')[:3],
+            'upcoming_events': Event.objects.filter(status='upcoming', start_datetime__gte=now).order_by('start_datetime')[:3],
+            'my_events': EventParticipation.objects.filter(participant=request.user, status='registered', event__status='upcoming', event__start_datetime__gte=now).order_by('event__start_datetime')[:3],
             'pending_collabs': CollaborationRequest.objects.filter(recipient=request.user, status='pending').order_by('-created_at')[:3]
         }
         return render(request, 'dashboard/mentor_dashboard.html', context)
 
     elif role == 'investor':
         profile_exists = hasattr(request.user, 'investor_profile')
-        open_rounds = FundingRound.objects.filter(status='open').order_by('-created_at')[:5]
+        open_rounds = FundingRound.objects.filter(status='open', opening_date__lte=timezone.localdate(), closing_date__gte=timezone.localdate()).select_related('startup').order_by('-created_at')[:5]
         my_apps = FundingApplication.objects.filter(investor=request.user).order_by('-created_at')[:5]
         upcoming_meetings = InvestorMeeting.objects.filter(funding_application__investor=request.user, status='scheduled', scheduled_at__gte=now).order_by('scheduled_at')[:5]
         
         context = {
             'profile_exists': profile_exists,
+            'investment_count': request.user.funding_applications.count(),
+            'meeting_count': InvestorMeeting.objects.filter(funding_application__investor=request.user, status='scheduled', scheduled_at__gte=now).count(),
             'open_rounds': open_rounds,
             'my_apps': my_apps,
             'upcoming_meetings': upcoming_meetings,
@@ -104,6 +108,8 @@ def home(request):
         upcoming_interviews = Interview.objects.filter(application__applicant=request.user, status='scheduled', scheduled_at__gte=now).order_by('scheduled_at')[:5]
         
         context = {
+            'application_count': request.user.job_applications.count(),
+            'interview_count': Interview.objects.filter(application__applicant=request.user, status='scheduled', scheduled_at__gte=now).count(),
             'my_apps': my_apps,
             'upcoming_interviews': upcoming_interviews,
         }
@@ -111,18 +117,18 @@ def home(request):
 
     else:
         # Founder or Team Member
-        startup = get_active_startup(request.user)
+        startup = get_active_startup(request.user, request.session)
         ideas_count = 0
         submitted_ideas = 0
         under_review_ideas = 0
-        team_members = 1
+        team_members = 0
         progress_percentage = 0
         total_milestones = 0
         completed_milestones = 0
         activities = []
         
-        my_events = EventParticipation.objects.filter(participant=request.user, status='registered', event__start_datetime__gte=now).order_by('event__start_datetime')[:3]
-        upcoming_events = Event.objects.filter(start_datetime__gte=now).order_by('start_datetime')[:3]
+        my_events = EventParticipation.objects.filter(participant=request.user, status='registered', event__status='upcoming', event__start_datetime__gte=now).order_by('event__start_datetime')[:3]
+        upcoming_events = Event.objects.filter(status='upcoming', start_datetime__gte=now).order_by('start_datetime')[:3]
         
         pending_collabs = []
         sent_collabs = []
@@ -136,6 +142,7 @@ def home(request):
         upcoming_interviews = []
         
         if startup:
+            team_members = 1 + startup.team_members.filter(status='active').count()
             ideas_count = startup.ideas.count()
             submitted_ideas = startup.ideas.filter(status='submitted').count()
             under_review_ideas = startup.ideas.filter(status='under_review').count()
@@ -184,7 +191,7 @@ def home(request):
 @login_required
 def profile_view(request):
     if request.method == 'POST':
-        form = UserProfileForm(request.POST, instance=request.user)
+        form = UserProfileForm(request.POST, request.FILES, instance=request.user)
         if form.is_valid():
             form.save()
             messages.success(request, 'Your profile has been updated successfully!')
@@ -212,8 +219,20 @@ def admin_users(request):
 def admin_startups(request):
     if request.user.role != 'admin':
         raise PermissionDenied
-    startups = Startup.objects.all().order_by('-created_at')
-    return render(request, 'dashboard/admin_startups.html', {'startups': startups})
+    mentors = User.objects.filter(role='mentor', is_active=True).order_by('username')
+    if request.method == 'POST':
+        key, mentor = request.POST.get('startup', ''), request.POST.get('mentor', '')
+        if not key.isdecimal() or (mentor and not mentor.isdecimal()):
+            raise PermissionDenied
+        with transaction.atomic():
+            startup = get_object_or_404(Startup.objects.select_for_update(), pk=key)
+            startup.mentor = get_object_or_404(mentors, pk=mentor) if mentor else None
+            startup.save(update_fields=['mentor', 'updated_at'])
+        messages.success(request, f'Mentor assignment saved for {startup.name}.')
+        return redirect(request.get_full_path())
+    startups = Startup.objects.select_related('mentor', 'founder').order_by('-created_at')
+    return render(request, 'dashboard/admin_startups.html', {
+        'startups': Paginator(startups, 20).get_page(request.GET.get('page')), 'mentors': mentors})
 
 @login_required
 def admin_ideas(request):
@@ -245,7 +264,6 @@ def admin_activities(request):
 
 
 
-from django.db.models import Q
 
 @login_required
 def global_search(request):
@@ -262,8 +280,6 @@ def global_search(request):
         return redirect('dashboard:home')
     elif q_lower == 'profile':
         return redirect('dashboard:profile')
-    elif q_lower == 'logout':
-        return redirect('accounts:logout')
     elif q_lower in ['job', 'jobs', 'career', 'careers']:
         return redirect('incubator:job_directory')
         
@@ -275,7 +291,7 @@ def global_search(request):
     if query:
         startups = Startup.objects.filter(
             Q(name__icontains=query) | Q(tagline__icontains=query) | Q(category__icontains=query),
-            incubation_status__in=["active", "graduated"]
+            incubation_status__in=["active", "completed"]
         ).distinct()
         
         users = User.objects.filter(
@@ -291,6 +307,7 @@ def global_search(request):
         
         jobs = JobPosting.objects.filter(
             Q(title__icontains=query) | Q(description__icontains=query),
+            Q(application_deadline__isnull=True) | Q(application_deadline__gte=timezone.localdate()),
             status="published"
         ).distinct()
 
@@ -302,13 +319,6 @@ def global_search(request):
         "jobs": jobs,
     })
 
-
-from django.http import JsonResponse
-import json
-import random
-import requests
-import os
-from django.views.decorators.csrf import csrf_exempt
 
 @login_required
 def settings_view(request):
