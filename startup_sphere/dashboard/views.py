@@ -213,6 +213,7 @@ def admin_users(request):
     if request.user.role != 'admin':
         raise PermissionDenied
     users = User.objects.all().order_by('-date_joined')
+    users = Paginator(users, 24).get_page(request.GET.get('page'))
     return render(request, 'dashboard/admin_users.html', {'users': users})
 
 @login_required
@@ -239,6 +240,7 @@ def admin_ideas(request):
     if request.user.role != 'admin':
         raise PermissionDenied
     ideas = Idea.objects.all().order_by('-created_at')
+    ideas = Paginator(ideas.select_related('startup','creator'), 24).get_page(request.GET.get('page'))
     return render(request, 'dashboard/admin_ideas.html', {'ideas': ideas})
 
 @login_required
@@ -246,6 +248,7 @@ def admin_events(request):
     if request.user.role != 'admin':
         raise PermissionDenied
     events = Event.objects.all().order_by('-start_datetime')
+    events = Paginator(events.select_related('organizer'), 24).get_page(request.GET.get('page'))
     return render(request, 'dashboard/admin_events.html', {'events': events})
 
 @login_required
@@ -253,13 +256,15 @@ def admin_collaborations(request):
     if request.user.role != 'admin':
         raise PermissionDenied
     collabs = CollaborationRequest.objects.all().order_by('-created_at')
+    collabs = Paginator(collabs.select_related('requester','recipient'), 24).get_page(request.GET.get('page'))
     return render(request, 'dashboard/admin_collabs.html', {'collabs': collabs})
 
 @login_required
 def admin_activities(request):
     if request.user.role != 'admin':
         raise PermissionDenied
-    activities = Activity.objects.all().order_by('-created_at')[:200]
+    activities = Activity.objects.all().order_by('-created_at', '-pk')
+    activities = Paginator(activities.select_related('startup','user'), 24).get_page(request.GET.get('page'))
     return render(request, 'dashboard/admin_activities.html', {'activities': activities})
 
 
@@ -296,7 +301,7 @@ def global_search(request):
         
         users = User.objects.filter(
             Q(username__icontains=query) | Q(first_name__icontains=query) | Q(last_name__icontains=query)
-        ).exclude(id=request.user.id).distinct()
+        ).filter(is_active=True).exclude(id=request.user.id).select_related('investor_profile').distinct()
         
         now = timezone.now()
         events = Event.objects.filter(

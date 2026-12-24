@@ -1,0 +1,13 @@
+<div data-message-page="{{ page.number }}" data-viewer="{{ user.pk }}">
+    {% include "_pagination.html" with page=page %}
+    {% for msg in page %}
+    <div class="d-flex flex-column mb-3 {% if msg.sender == request.user %}align-items-end{% else %}align-items-start{% endif %}">
+        <small class="text-muted mb-1">{{ msg.sender.username }} &bull; {{ msg.timestamp|date:"M d, H:i" }} UTC</small>
+        <div class="p-3 rounded-4 text-break {% if msg.sender == request.user %}bg-primary text-white{% else %}bg-body-secondary text-body border{% endif %}" style="max-width: 82%">
+            {{ msg.content|linebreaksbr }}
+        </div>
+    </div>
+    {% empty %}
+    <p class="text-center text-muted mt-5">No messages yet. Say hello!</p>
+    {% endfor %}
+</div>

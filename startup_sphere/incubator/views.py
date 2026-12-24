@@ -132,7 +132,7 @@ def idea_list(request):
             messages.error(request, "You are not associated with any startup.")
             return redirect('dashboard:home')
             
-    ideas = startup.ideas.all().order_by('-updated_at')
+    ideas = Paginator(startup.ideas.order_by('-updated_at', '-pk'), 24).get_page(request.GET.get('page'))
         
     return render(request, 'incubator/idea_list.html', {'ideas': ideas, 'startup': startup})
 
@@ -1002,11 +1002,12 @@ def event_mark_attendance(request, event_id, participation_id):
 @login_required
 def collaboration_directory(request):
     query = request.GET.get('q', '')
-    users = User.objects.exclude(id=request.user.id).order_by('username')
+    users = User.objects.filter(is_active=True).exclude(id=request.user.id).order_by('username')
     
     if query:
         users = users.filter(Q(username__icontains=query) | Q(first_name__icontains=query) | Q(last_name__icontains=query))
         
+    users = Paginator(users, 24).get_page(request.GET.get('page'))
     return render(request, 'incubator/collaboration_directory.html', {'users': users, 'query': query})
 
 @login_required
@@ -1070,7 +1071,9 @@ def messages_list(request):
     ).order_by('-updated_at')
     
     active_collabs = active_collabs.select_related('requester','recipient').annotate(
-        message_count=Count('messages'))
+        unread_count=Count('messages', filter=Q(messages__is_read=False))
+        - Count('messages', filter=Q(messages__is_read=False, messages__sender=request.user)))
+    active_collabs = Paginator(active_collabs, 24).get_page(request.GET.get('page'))
     return render(request, 'incubator/messages_list.html', {'active_collabs': active_collabs})
 
 @login_required
@@ -1089,6 +1092,7 @@ def collaboration_detail(request, request_id):
                 content=content
             )
             
+            collab.save(update_fields=['updated_at'])
             # Send notification
             recipient = collab.recipient if request.user == collab.requester else collab.requester
             Notification.objects.create(
@@ -1102,13 +1106,16 @@ def collaboration_detail(request, request_id):
             
             return redirect('incubator:collaboration_detail', request_id=collab.id)
             
-    # Mark messages as read
-    collab.messages.exclude(sender=request.user).update(is_read=True)
-    
+    if collab.status != 'accepted':
+        return render(request, 'incubator/collaboration_detail.html', {'collab': collab})
     pages = Paginator(collab.messages.select_related('sender'), 50)
-    return render(request, 'incubator/collaboration_detail.html', {
-        'collab': collab, 'chat_messages': pages.get_page(request.GET.get('page', pages.num_pages))
-    })
+    page = pages.get_page(request.GET.get('page', pages.num_pages))
+    unread = [msg.pk for msg in page if not msg.is_read and msg.sender_id != request.user.pk]
+    if unread:
+        collab.messages.filter(pk__in=unread).update(is_read=True)
+    if request.GET.get('fragment') == 'chat':
+        return render(request, 'incubator/_chat.html', {'page': page})
+    return render(request, 'incubator/collaboration_detail.html', {'collab': collab, 'chat_messages': page})
 
 @login_required
 @require_POST
@@ -1819,6 +1826,8 @@ def team_chat(request, startup_id=None):
     messages_qs = TeamMessage.objects.filter(startup=startup).select_related('sender')
     pages = Paginator(messages_qs, 50)
     messages_qs = pages.get_page(request.GET.get('page', pages.num_pages))
+    if request.GET.get('fragment') == 'chat':
+        return render(request, 'incubator/_chat.html', {'page': messages_qs})
     return render(request, 'incubator/team_chat.html', {'startup': startup, 'messages_qs': messages_qs})
 
 

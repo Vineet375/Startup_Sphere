@@ -41,3 +41,42 @@
     if (field) label.htmlFor = field.id;
   }
 })();
+
+// Only refresh a visible, current conversation. Keep drafts and history in place.
+(() => {
+  const log = document.querySelector('[data-chat]');
+  if (!log) return;
+  log.scrollTop = log.scrollHeight;
+  if (new URLSearchParams(location.search).has('page')) return;
+  const viewer = log.firstElementChild.dataset.viewer;
+  const readingLatest = () => !document.hidden && log.scrollHeight - log.scrollTop - log.clientHeight < 50;
+  let busy = false;
+  const timer = setInterval(async () => {
+    if (busy || !readingLatest() || window.getSelection()?.toString()) return;
+    busy = true;
+    try {
+      const response = await fetch(log.dataset.chat + '?fragment=chat', {
+        cache: 'no-store', signal: AbortSignal.timeout(10000)
+      });
+      if (response.redirected || [403, 404].includes(response.status)) {
+        clearInterval(timer);
+        log.textContent = 'Conversation unavailable. Reload to check access.';
+        return;
+      }
+      if (!response.ok) return;
+      const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const next = doc.querySelector('[data-message-page]');
+      if (!next || next.dataset.viewer !== viewer) {
+        clearInterval(timer);
+        log.textContent = 'Session changed. Reload to continue.';
+      } else if (readingLatest() && !next.isEqualNode(log.firstElementChild)) {
+        log.replaceChildren(next);
+        log.scrollTop = log.scrollHeight;
+      }
+    } catch {
+      // Keep the visible history on a transient network failure.
+    } finally {
+      busy = false;
+    }
+  }, 15000);
+})();

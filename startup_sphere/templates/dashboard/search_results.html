@@ -53,7 +53,7 @@
                                     </div>
                                     <div>
                                         <h6 class="card-title fw-bold mb-0">
-                                            {% if u.role == 'investor' %}
+                                            {% if u.role == 'investor' and u.investor_profile %}
                                                 <a href="{% url 'incubator:investor_profile_detail' u.id %}" class="text-decoration-none">{{ u.get_full_name|default:u.username }}</a>
                                             {% else %}
                                                 {{ u.get_full_name|default:u.username }}

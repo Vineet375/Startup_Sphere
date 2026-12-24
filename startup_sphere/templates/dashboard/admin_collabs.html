@@ -26,13 +26,14 @@
                             <td>{{ c.recipient.username }}</td>
                             <td><span class="badge bg-secondary">{{ c.get_status_display }}</span></td>
                             <td class="text-muted small">{{ c.created_at|date:"M d, Y" }}</td>
-                            <td><a href="{% url 'incubator:collaboration_detail' c.id %}" class="btn btn-sm btn-outline-primary">View</a></td>
+                            <td>{% if request.user == c.requester or request.user == c.recipient %}<a href="{% url 'incubator:collaboration_detail' c.id %}" class="btn btn-sm btn-outline-primary">View</a>{% else %}<span class="text-muted small">Private</span>{% endif %}</td>
                         </tr>
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
         </div>
+        {% include "_pagination.html" with page=collabs %}
     </main>
 </div>
 {% endblock %}

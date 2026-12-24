@@ -4,7 +4,11 @@ from unittest.mock import patch
 
 from django.core import mail
 from django.core.files.base import ContentFile
-from django.test import TestCase
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+from django.db import connections
+from django.test import Client, TestCase, TransactionTestCase, skipUnlessDBFeature
 from django.urls import reverse
 from django.utils import timezone
 
@@ -158,3 +162,94 @@ class ReleaseTests(TestCase):
         self.assertIsNone(self.startup.mentor)
         self.client.post(url, dict(data, mentor=self.mentor.pk))
         self.assertTrue(self.mentor.notifications.filter(notification_type='mentor_assigned').exists())
+
+    def test_private_conversations_and_paged_receipts(self):
+        m.DirectMessage.objects.bulk_create([
+            m.DirectMessage(collaboration=self.collab, sender=self.mentor, content=f'Note {n}')
+            for n in range(51)
+        ])
+        self.collab.messages.create(sender=self.founder, content='Reply')
+        url = self.page('collaboration_detail', self.collab)
+        self.client.force_login(self.admin)
+        self.assertNotContains(self.client.get(reverse('dashboard:admin_collaborations')), url)
+        self.assertEqual(self.client.get(url, {'fragment': 'chat'}).status_code, 403)
+        self.assertFalse(self.collab.messages.filter(is_read=True).exists())
+        self.client.force_login(self.founder)
+        self.assertContains(self.client.get(self.page('messages_list')), '51 unread')
+        response = self.client.get(url, {'fragment': 'chat'})
+        self.assertContains(response, 'Note 50')
+        self.assertNotContains(response, 'Note 49')
+        self.assertContains(response, '?page=1')
+        self.assertEqual(self.collab.messages.filter(is_read=True).count(), 1)
+        self.assertContains(self.client.get(self.page('messages_list')), '50 unread')
+
+    def test_chat_refresh_rechecks_membership(self):
+        self.client.force_login(self.member)
+        url = self.page('team_chat_id', self.startup)
+        self.client.post(url, {'content': 'Hello <team>'})
+        self.assertContains(self.client.get(url, {'fragment':'chat'}), 'Hello &lt;team&gt;')
+        self.link.delete()
+        self.assertEqual(self.client.get(url, {'fragment':'chat'}).status_code, 403)
+
+    def test_applications_and_interview_updates(self):
+        self.application.delete()
+        self.client.force_login(self.applicant)
+        self.assertEqual(self.client.get(self.page('job_application_create', self.job)).status_code, 200)
+        self.job.application_deadline = timezone.localdate() - timedelta(days=1)
+        self.job.save()
+        self.assertEqual(self.client.post(self.page('job_application_create', self.job)).status_code, 302)
+        self.assertFalse(m.JobApplication.objects.exists())
+        self.funding.delete()
+        self.client.force_login(self.investor)
+        url = self.page('funding_application_create', self.round)
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.client.post(url, {'requested_amount':99, 'message':'Proposal'})
+        self.assertFalse(m.FundingApplication.objects.exists())
+        self.client.post(url, {'requested_amount':100, 'message':'Proposal'})
+        self.assertEqual(m.FundingApplication.objects.get().requested_amount, 100)
+
+
+@skipUnlessDBFeature('has_select_for_update')
+class ConcurrentWrites(TransactionTestCase):
+    def race(self, requests):
+        workers = []
+        start = Barrier(len(requests))
+        for user, url, data in requests:
+            client = Client()
+            client.force_login(user)
+            workers.append((client, url, data))
+
+        def post(args):
+            client, url, data = args
+            try:
+                start.wait(timeout=10)
+                return client.post(url, data).status_code
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=len(workers)) as pool:
+            self.assertEqual(list(pool.map(post, workers)), [302] * len(workers))
+
+    def test_last_seat(self):
+        later = timezone.now()+timedelta(days=1)
+        event = m.Event.objects.create(title='Demo', capacity=1, start_datetime=later,
+                                       end_datetime=later+timedelta(hours=1))
+        url = reverse('incubator:event_register', args=[event.pk])
+        self.race([(User.objects.create_user(name), url, {}) for name in ('one', 'two')])
+        self.assertEqual(event.participations.filter(status='registered').count(), 1)
+
+    def test_concurrent_commitments(self):
+        founder = User.objects.create_user('owner', role='founder')
+        startup = m.Startup.objects.create(name='Orchard', founder=founder)
+        today = timezone.localdate()
+        funding = m.FundingRound.objects.create(startup=startup, round_name='Seed', minimum_amount=1,
+            target_amount=500, opening_date=today, closing_date=today+timedelta(days=1), status='open')
+        requests = []
+        for amount in (100, 200):
+            investor = User.objects.create_user(str(amount), role='investor')
+            app = funding.applications.create(investor=investor, requested_amount=amount)
+            url = reverse('incubator:funding_application_detail', args=[app.pk])
+            requests.append((founder, url, {'status':'accepted'}))
+        self.race(requests)
+        funding.refresh_from_db()
+        self.assertEqual(funding.raised_amount, 300)

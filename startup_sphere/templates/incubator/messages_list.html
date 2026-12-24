@@ -29,9 +29,9 @@
                                         </div>
                                     </div>
                                     <div>
-                                        {% with unread=collab.message_count %}
+                                        {% with unread=collab.unread_count %}
                                             {% if unread > 0 %}
-                                                <span class="badge bg-primary rounded-pill">{{ unread }} Messages</span>
+                                                <span class="badge bg-primary rounded-pill">{{ unread }} unread</span>
                                             {% endif %}
                                         {% endwith %}
                                         <i class="bi bi-chevron-right ms-2 text-muted"></i>
@@ -50,6 +50,7 @@
                 </div>
             </div>
         </div>
+        {% include "_pagination.html" with page=active_collabs %}
     </main>
 </div>
 {% endblock %}
