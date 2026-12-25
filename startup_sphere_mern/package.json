@@ -1,0 +1,38 @@
+{
+  "name": "startupsphere-mern",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env server/local.js",
+    "build": "vite build",
+    "start": "node --env-file-if-exists=.env server/start.js",
+    "test": "node --test test/api.test.js",
+    "test:browser": "node test/browser.js",
+    "format": "prettier --write src server test index.html",
+    "admin": "node --env-file-if-exists=.env server/admin.js"
+  },
+  "dependencies": {
+    "express": "5.3.0",
+    "mongodb": "8.0.0",
+    "helmet": "9.0.0",
+    "express-rate-limit": "8.7.6",
+    "zod": "4.6.7",
+    "multer": "2.5.0",
+    "nodemailer": "11.2.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "lucide-react": "1.96.0",
+    "@fontsource-variable/manrope": "5.3.2",
+    "@fontsource-variable/dm-sans": "5.3.1"
+  },
+  "devDependencies": {
+    "vite": "8.4.6",
+    "prettier": "3.10.3",
+    "playwright": "1.66.1",
+    "mongodb-memory-server": "12.1.0"
+  }
+}
