@@ -50,20 +50,35 @@ npm.cmd run test:browser
 
 Tests start temporary loopback replica sets and create synthetic records. The browser suite uses installed Chrome by default. For Edge, set BROWSER_CHANNEL to msedge. Browser checks capture local screenshots under .local/screens. Neither suite connects to the dev data or an external database.
 
-## Separate production setup
+## Publish a MERN release
 
-No production MERN service is provisioned by this repository. Host the **startup_sphere_mern** folder as an independent Node service. Use a fresh MongoDB replica set or Atlas database with its own restricted user, TLS and backups. Never use the existing Django database or secrets. Use a dedicated hostname, HTTPS and same-origin requests. Set these variables in the new service only.
+[The MERN app](https://startupsphere-mern.vercel.app) serves the React build from Vercel. The web service on Render runs Express. Both use `startup_sphere_mern/` on `codex/mern-workspace`. A push that changes this folder triggers independent deployments. Keep Django on its existing release branch. No merge into `main` is needed.
+
+After testing and committing your MERN changes on `codex/mern-workspace`, run
+
+```powershell
+git push origin codex/mern-workspace
+```
+
+Check the deployed commit in [Vercel](https://vercel.com/nove-forge/startupsphere-mern/deployments) and [Render Events](https://dashboard.render.com/web/srv-dcogh74s728c73927ue0). [The liveness endpoint](https://startupsphere-mern.vercel.app/live) reports the mode. Expect `workspace` and a successful [database health check](https://startupsphere-mern.vercel.app/health) for a full release. A landing-only preview returns `landing` and disables the API with HTTP 503.
+
+Vercel forwards `/api/*`, `/health` and `/live` to Render using `vercel.json`. Keep the browser on the production frontend domain for cookie sessions. The Render root redirects there. If the frontend domain changes, update APP_ORIGIN on Render. If the API hostname changes, update the rewrite destinations. Keep API changes backward compatible while builds roll out. A free Render service can take a minute to wake after idle time.
+
+## Production configuration
+
+Use the dedicated StartupSphere MERN project in MongoDB Atlas. Restrict the app user to read and write access on the MERN database. Keep Atlas network access limited to the approved outbound ranges under Render's Connect menu. These ranges are shared by the region. Review them when moving regions. Store secrets only in the MERN service environment. Never copy Django credentials, development accounts or database files into this service.
 
 | Variable | Value |
 | --- | --- |
-| MERN_MONGO_URI | New replica set or Atlas connection string |
+| MERN_MONGO_URI | Atlas SRV connection string with credentials and authSource=admin |
 | MERN_DATABASE | startupsphere_mern or startupsphere_mern followed by an underscore and alphanumeric suffix |
-| APP_ORIGIN | Public HTTPS origin without a path |
+| APP_ORIGIN | Set to https://startupsphere-mern.vercel.app for this deployment. Omit only for single-host Render testing |
+| MERN_LANDING_ONLY | Leave unset or set to 0 for the workspace. A value of 1 enables a public preview only if MERN_MONGO_URI is absent |
 | PORT | Port assigned by the platform |
 | MERN_PROXY_HOPS | Set to 1 only for a single trusted reverse proxy that rewrites forwarded addresses |
 | SMTP_URL, MAIL_FROM | Optional mail transport and sender for password reset |
 
-Build with `npm ci --include=dev --ignore-scripts && npm run build`. Start with `npm start` and check /health. Production starts without demo data. To provision the first account, temporarily pass ADMIN_NAME, ADMIN_EMAIL, ADMIN_USERNAME and a unique ADMIN_PASSWORD via a trusted secret manager to `npm run admin`. Remove these environment values after provisioning. For administrator-assisted recovery, independently verify the person's identity then run `npm run admin -- reset` with their lowercase ADMIN_USERNAME and a new ADMIN_PASSWORD. This invalidates active sessions.
+Build with `npm ci --include=dev --ignore-scripts && npm run build`. Start with `npm start` and check /health. Production starts without demo data. Members can register directly. To provision the first administrator, temporarily pass ADMIN_NAME, ADMIN_EMAIL, ADMIN_USERNAME and a unique ADMIN_PASSWORD via a trusted secret manager to `npm run admin`. Remove these environment values after provisioning. For administrator-assisted recovery, independently verify the person's identity then run `npm run admin -- reset` with their lowercase ADMIN_USERNAME and a new ADMIN_PASSWORD. This invalidates active sessions.
 
 ## Limits before a public rollout
 
