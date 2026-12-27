@@ -4,10 +4,14 @@ import { z } from "zod";
 import { rateLimit } from "express-rate-limit";
 import nodemailer from "nodemailer";
 import { ensure, store } from "./db.js";
+import { passwordMin, passwordMax } from "../forms.js";
 const derive = promisify(scrypt);
 const opaque = () => randomBytes(32).toString("hex");
 const digest = (text) => createHash("sha256").update(text).digest("hex");
-const secret = z.string().min(10).max(128);
+export const passwordSchema = z
+  .string()
+  .min(passwordMin, `Use at least ${passwordMin} characters for your password.`)
+  .max(passwordMax);
 const email = z.string().trim().toLowerCase().email().max(200);
 export const registration = z.object({
   name: z.string().trim().min(2).max(80),
@@ -17,7 +21,7 @@ export const registration = z.object({
     .toLowerCase()
     .regex(/^[a-z0-9_]{3,32}$/, "Use 3–32 letters, digits or underscores."),
   email,
-  password: secret,
+  password: passwordSchema,
   role: z.enum(["founder", "mentor", "investor", "applicant"]),
 });
 export async function hash(password, salt = opaque()) {
@@ -34,7 +38,7 @@ async function matches(user, pw) {
 export async function addUser(s, { password, ...info }) {
   return s.add("users", {
     ...info,
-    hash: await hash(secret.parse(password)),
+    hash: await hash(passwordSchema.parse(password)),
     active: true,
   });
 }
@@ -118,11 +122,14 @@ export function auth(app, { client, db, origin, local }) {
       return res.json({ ok: true });
     }
     if (action === "password" || action === "reset") {
-      const changed = await hash(secret.parse(b.password));
+      const changed = await hash(passwordSchema.parse(b.password));
       if (action === "password")
         ensure(
           req.user &&
-            (await matches(req.user, z.string().max(128).parse(b.current))),
+            (await matches(
+              req.user,
+              z.string().max(passwordMax).parse(b.current),
+            )),
           "Check your current password.",
           400,
         );
@@ -159,7 +166,7 @@ export function auth(app, { client, db, origin, local }) {
         active: true,
       });
       ensure(
-        await matches(account, z.string().max(128).parse(b.password)),
+        await matches(account, z.string().max(passwordMax).parse(b.password)),
         "Check your sign-in details.",
         400,
       );

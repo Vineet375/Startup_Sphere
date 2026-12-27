@@ -19,7 +19,7 @@ import {
   Eye,
   EyeOff,
 } from "lucide-react";
-import { forms } from "../forms.js";
+import { forms, passwordMin, passwordMax } from "../forms.js";
 export const Context = createContext(null);
 export const useApp = () => useContext(Context);
 export const fmt = (n) =>
@@ -420,9 +420,9 @@ export function Form({ kind, init = {}, submit, submitText = "Save changes" }) {
                       ? "current-password"
                       : "new-password"
                   }
-                  minLength={10}
-                  maxLength={128}
-                  placeholder="10 or more characters"
+                  minLength={passwordMin}
+                  maxLength={passwordMax}
+                  placeholder={`${passwordMin} or more characters`}
                 />
                 <button
                   type="button"

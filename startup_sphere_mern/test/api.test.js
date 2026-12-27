@@ -46,6 +46,37 @@ test("Separate MERN instance", async (t) => {
   const d = await f.state(),
     startup = d.teams[0],
     id = d.ideas.find((x) => x.status === "Draft")._id;
+  await t.test(
+    "six-character minimum for registration and password changes",
+    async () => {
+      const member = await account();
+      const login = "boundary";
+      const profile = {
+        name: "Test Member",
+        username: login,
+        email: "boundary@example.test",
+        role: "applicant",
+      };
+      await member.request(
+        "auth/register",
+        { ...profile, password: "abcde" },
+        400,
+      );
+      await member.request("auth/register", { ...profile, password: "abcdef" });
+      await member.request(
+        "auth/password",
+        { current: "abcdef", password: "abcde" },
+        400,
+      );
+      await member.request("auth/password", {
+        current: "abcdef",
+        password: "ghijkl",
+      });
+      await member.request("state", null, 401);
+      await member.request("auth/login", { login, password: "ghijkl" });
+      await member.request("auth/logout", {});
+    },
+  );
   await t.test("registration and role controls", async () => {
     await anon.request("state", null, 401);
     const x = {

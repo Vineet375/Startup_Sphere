@@ -1,4 +1,6 @@
 // Shared form definitions keep browser controls and API validation aligned.
+export const passwordMin = 6;
+export const passwordMax = 128;
 const title=['title','Title'],body=['body','Description','area'],location=['location','Location','text',true],link=['url','Website','url',true],place=['venue','Venue','text',true],online=['url','Meeting link','url',true],start=['start','Starts','datetime-local'],stage=['stage','Stage',['Idea','Prototype','Seed','Growth','Expansion']],file=['file','Upload document','file'],note=['body','Message','area'],money=(k,l,opt=false)=>[k,l+' (USD)','money',opt]
 export const scores=['Innovation','Market','Business model','Team','Execution']
 export const forms={
