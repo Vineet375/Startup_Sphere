@@ -23,7 +23,11 @@ const mongo = preview
       console.error("Database initialization failed.", error.name, error.code);
       process.exit(1);
     });
-const app = makeApp({ ...mongo, preview, origin: origin.origin });
+const frontend =
+  RENDER_EXTERNAL_URL && new URL(RENDER_EXTERNAL_URL).origin !== origin.origin
+    ? origin.origin
+    : undefined;
+const app = makeApp({ ...mongo, preview, origin: origin.origin, frontend });
 if (process.env.MERN_PROXY_HOPS === "1") app.set("trust proxy", 1);
 app.listen(Number(PORT || 4190), "0.0.0.0", () => {
   console.log(

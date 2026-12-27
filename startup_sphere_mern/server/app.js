@@ -23,6 +23,11 @@ export function makeApp(config) {
     }),
   );
   app.use(express.json({ limit: "64kb" }));
+  if (config.frontend) {
+    app.get(["/", "/index.html"], (_req, res) =>
+      res.redirect(302, config.frontend),
+    );
+  }
   if (config.preview) {
     app.get("/live", (req, res) => res.json({ mode: "landing" }));
     app.use(["/api", "/health"], (req, res) => {

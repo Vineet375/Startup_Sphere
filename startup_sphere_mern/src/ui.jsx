@@ -71,6 +71,8 @@ export async function api(path, data, file) {
     headers,
     body,
   });
+  if (!r.headers.get("content-type")?.includes("application/json"))
+    throw Error("The workspace is starting. Please try again in a moment.");
   const value = await r.json();
   if (!r.ok)
     throw Object.assign(Error(value.error || "Please try again."), {

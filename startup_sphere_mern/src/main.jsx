@@ -356,7 +356,12 @@ function App() {
         setData(null);
         modal(null);
         setDown(false);
-      } else setDown(e.status === 503 ? "preview" : true);
+      } else
+        setDown(
+          e.status === 503 && e.message === "Workspace setup is in progress."
+            ? "preview"
+            : true,
+        );
     }
   }, []);
   useEffect(() => {
@@ -436,6 +441,7 @@ function App() {
     }
   }
   if (data === undefined && down === "preview") return <Landing preview />;
+  if (data === undefined && !path && !down) return <Landing />;
   if (data === undefined)
     return (
       <main className="empty">
