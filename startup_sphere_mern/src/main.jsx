@@ -160,7 +160,7 @@ function SearchPage() {
     </>
   );
 }
-function Landing() {
+function Landing({ preview = false }) {
   const [role, set] = useState("Founder");
   const choices = {
     Founder: [
@@ -189,12 +189,16 @@ function Landing() {
     <main className="landing">
       <header className="spread">
         <Brand />
-        <div className="actions">
-          <a href="#login">Sign in</a>
-          <a className="primary" href="#register">
-            Get started <ArrowUpRight />
-          </a>
-        </div>
+        {preview ? (
+          <p role="status">Preview · Sign-in opens when setup is complete.</p>
+        ) : (
+          <div className="actions">
+            <a href="#login">Sign in</a>
+            <a className="primary" href="#register">
+              Get started <ArrowUpRight />
+            </a>
+          </div>
+        )}
       </header>
       <section className="launch">
         <div>
@@ -213,13 +217,22 @@ function Landing() {
             Meet mentors, find funding and build your team in one shared
             workspace.
           </p>
-          <a href="#register" className="primary">
-            Create your workspace <ArrowRight />
-          </a>
+          {preview ? (
+            <button
+              className="primary"
+              onClick={() => document.getElementById("roles").scrollIntoView()}
+            >
+              Explore roles <ArrowRight />
+            </button>
+          ) : (
+            <a href="#register" className="primary">
+              Create your workspace <ArrowRight />
+            </a>
+          )}
         </div>
         <Art />
       </section>
-      <section className="rolePreview">
+      <section className="rolePreview" id="roles">
         <div>
           <h2>How will you use StartupSphere?</h2>
           <Tabs options={Object.keys(choices)} value={role} set={set} />
@@ -343,7 +356,7 @@ function App() {
         setData(null);
         modal(null);
         setDown(false);
-      } else setDown(true);
+      } else setDown(e.status === 503 ? "preview" : true);
     }
   }, []);
   useEffect(() => {
@@ -422,6 +435,7 @@ function App() {
       throw e;
     }
   }
+  if (data === undefined && down === "preview") return <Landing preview />;
   if (data === undefined)
     return (
       <main className="empty">

@@ -23,6 +23,16 @@ export function makeApp(config) {
     }),
   );
   app.use(express.json({ limit: "64kb" }));
+  if (config.preview) {
+    app.get("/live", (req, res) => res.json({ mode: "landing" }));
+    app.use(["/api", "/health"], (req, res) => {
+      res.set("Cache-Control", "no-store");
+      res.status(503).json({ error: "Workspace setup is in progress." });
+    });
+    app.use(express.static(resolve("dist")));
+    return app;
+  }
+  app.get("/live", (req, res) => res.json({ mode: "workspace" }));
   app.get("/health", async (req, res) => {
     await db.command({ ping: 1 });
     res.json({ ok: true });
@@ -121,20 +131,18 @@ export function makeApp(config) {
     const code = invalid ? 400 : err.code === 11000 ? 409 : err.status || 500;
     if (code >= 500)
       console.error("Operation failed", req.path, err.name, err.code);
-    res
-      .status(code)
-      .json({
-        error:
-          err instanceof z.ZodError
-            ? err.issues[0].message
-            : err instanceof multer.MulterError
-              ? "Choose one file up to 8 MB."
-              : code === 409
-                ? "This account or record already exists."
-                : err.expose
-                  ? err.message
-                  : "Unable to complete your request.",
-      });
+    res.status(code).json({
+      error:
+        err instanceof z.ZodError
+          ? err.issues[0].message
+          : err instanceof multer.MulterError
+            ? "Choose one file up to 8 MB."
+            : code === 409
+              ? "This account or record already exists."
+              : err.expose
+                ? err.message
+                : "Unable to complete your request.",
+    });
   });
   return app;
 }
