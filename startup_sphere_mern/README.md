@@ -64,6 +64,8 @@ Check the deployed commit in [Vercel](https://vercel.com/nove-forge/startupspher
 
 Vercel forwards `/api/*`, `/health` and `/live` to Render using `vercel.json`. Keep the browser on the production frontend domain for cookie sessions. The Render root redirects there. If the frontend domain changes, update APP_ORIGIN on Render. If the API hostname changes, update the rewrite destinations. Keep API changes backward compatible while builds roll out. A free Render service can take a minute to wake after idle time.
 
+Run `npm run test:deployed` after both services finish deploying. This separate, read-only check uses the public URLs and needs no credentials. It checks the redirect, the frontend bundle, the API, Atlas connectivity and signed-out access. If a deployment appears only as a preview, check that Vercel's production environment tracks `codex/mern-workspace`.
+
 ## Production configuration
 
 Use the dedicated StartupSphere MERN project in MongoDB Atlas. Restrict the app user to read and write access on the MERN database. Keep Atlas network access limited to the approved outbound ranges under Render's Connect menu. These ranges are shared by the region. Review them when moving regions. Store secrets only in the MERN service environment. Never copy Django credentials, development accounts or database files into this service.
