@@ -50,6 +50,10 @@ export async function connect(uri, name) {
     meetings: { application: 1 },
     events: { start: 1 },
     listings: { startup: 1 },
+    wallets: { cents: 1 },
+    ledger: { from: 1, created: -1 },
+    offers: { startup: 1, status: 1 },
+    reports: { startup: 1, reporter: 1, status: 1 },
   }))
     await db.collection(key).createIndex(index);
   return { client, db };
@@ -83,6 +87,7 @@ export function store(db, session) {
       ensure(result.matchedCount, "Record no longer available.", 404);
     },
     remove: (c, q) => db.collection(c).deleteMany(q, opts),
-    update: (c, q, ops) => db.collection(c).updateMany(q, ops, opts),
+    update: (c, q, ops, options = {}) =>
+      db.collection(c).updateMany(q, ops, { ...opts, ...options }),
   };
 }

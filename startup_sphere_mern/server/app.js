@@ -4,6 +4,7 @@ import { rateLimit } from "express-rate-limit";
 import multer from "multer";
 import { z } from "zod";
 import { auth } from "./auth.js";
+import { publishedProfile } from "./exchange.js";
 import { ensure, store } from "./db.js";
 import { act } from "./actions.js";
 import { state, room, download } from "./state.js";
@@ -42,6 +43,21 @@ export function makeApp(config) {
     await db.command({ ping: 1 });
     res.json({ ok: true });
   });
+  app.get(
+    "/api/public/investors/:username",
+    rateLimit({ windowMs: 60000, limit: 90 }),
+    async (req, res) => {
+      res.set("Cache-Control", "private, no-store");
+      const p = await s.find("users", {
+        username: req.params.username,
+        role: "investor",
+        active: true,
+        "investor.publish": true,
+      });
+      ensure(p, "This profile is private or unavailable.", 404);
+      res.json(publishedProfile(p));
+    },
+  );
   auth(app, config);
   app.get("/api/state", async (req, res) => res.json(await state(s, req.user)));
   app.get("/api/download/:key", async (req, res) => {

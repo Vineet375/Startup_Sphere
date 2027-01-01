@@ -8,16 +8,21 @@ const spec = {
   email: z.string().trim().toLowerCase().email().max(200),
   mentors: z.uuid(),
   date: z.iso.date(),
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
   "datetime-local": z.iso.datetime(),
   checkbox: z.boolean(),
   score: z.number().int().min(1).max(10),
-  percent: z.number().min(0).max(100),
+  percent: z
+    .number()
+    .min(0)
+    .max(100)
+    .refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-7),
   money: z
     .number()
     .min(0)
     .max(1e10)
     .refine(
-      (n) => Math.abs(Math.round(n * 100) - n * 100) < 0.001,
+      (n) => Math.round(n*100)/100 === n,
       "Use at most two decimal places.",
     ),
   number: z.number().int().min(1).max(100000),

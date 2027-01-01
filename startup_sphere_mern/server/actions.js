@@ -4,6 +4,7 @@ import { ensure, now } from "./db.js";
 import { parse, upload } from "./fields.js";
 import { room } from "./state.js";
 import { commerce } from "./commerce.js";
+import { exchangeActions, exchange } from "./exchange.js";
 
 export async function act(s, u, action, b, file) {
   const me = u._id,
@@ -24,6 +25,8 @@ export async function act(s, u, action, b, file) {
   const log = (startup, title) =>
     s.add("activity", { startup, title, actor: me });
   const check = (x, msg) => ensure(x, msg, 400);
+  if (exchangeActions.includes(action))
+    return exchange({ s, u, action, b, key, user, notify, check });
   const record = async (c, data, existing = key) =>
     existing ? await s.set(c, existing, data) : await s.add(c, data);
   if (action === "profile" || action === "investor") {
@@ -57,7 +60,10 @@ export async function act(s, u, action, b, file) {
   if (action === "startup") {
     ensure(u.role === "founder");
     const prev = key ? await s.get("startups", key) : null;
-    if (prev) ensure(prev.owner === me);
+    if (prev) {
+      ensure(prev.owner === me);
+      check(!prev.suspension, "This startup is suspended.");
+    }
     const data = {
       ...parse(action, b),
       logo: await upload(s, file, true, prev?.logo),
@@ -185,6 +191,13 @@ export async function act(s, u, action, b, file) {
     return commerce({ s, u, key, b, file, notify, log, check, record }, action);
   const sid = z.uuid().parse(b.startup);
   const t = await s.get("startups", sid);
+  if (
+    t.suspension &&
+    !["assign", "declineInvite", "revoke", "remove", "deleteFile"].includes(
+      action,
+    )
+  )
+    check(false, "This startup is suspended.");
   const owner = t.owner === me,
     mentor = admin || t.mentor === me;
   const item = async (c) => {

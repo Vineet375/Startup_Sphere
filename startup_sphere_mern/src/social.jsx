@@ -55,7 +55,7 @@ export function Network() {
       const l = find(p);
       return {
         Discover: true,
-        Investors: !!p.investor,
+        Investors: !!p.investor && !p.investor.paused,
         Received: l?.to === me._id && l.status === "Pending",
         Sent: l?.from === me._id,
         Connected: l?.status === "Accepted",
@@ -128,6 +128,9 @@ export function Network() {
                       {investor.org} · {investor.type}
                     </b>
                     <p>{investor.focus}</p>
+                    <Link path={"investors/" + p.username}>
+                      Investor profile
+                    </Link>
                     <p>
                       {investor.stages} · {investor.industries}
                     </p>

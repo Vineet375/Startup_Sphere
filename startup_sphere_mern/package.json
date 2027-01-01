@@ -12,6 +12,7 @@
     "start": "node --env-file-if-exists=.env server/start.js",
     "test": "node --test test/api.test.js",
     "test:browser": "node test/browser.js",
+    "test:workflows": "node test/workflows.js",
     "test:deployed": "node --test test/deployed.test.js",
     "format": "prettier --write src server test index.html",
     "admin": "node --env-file-if-exists=.env server/admin.js"

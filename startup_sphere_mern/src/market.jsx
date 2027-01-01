@@ -38,9 +38,11 @@ export function Market() {
   const list = rows.find((x) => x._id === id);
   const applications = apps.filter((a) => a.kind === kind);
   const active = (x) =>
+    !x.paused &&
     (jobs
       ? x.status === "Published"
-      : x.status === "Open" && x.open <= today()) && x.close >= today();
+      : x.status === "Open" && x.open <= today()) &&
+    x.close >= today();
   const choices = rows.filter((x) =>
     tab === "Manage" ? x.owner === me._id : active(x),
   );
@@ -60,7 +62,7 @@ export function Market() {
       <>
         <Link path={page}>Back to {jobs ? "jobs" : "rounds"}</Link>
         <Head title={list.title} desc={t.name + " · " + list.type}>
-          {owner && (
+          {owner && !list.paused && (
             <Edit
               kind={kind}
               init={list}
@@ -83,11 +85,13 @@ export function Market() {
           <div className="spread">
             <Link path={"workspace/" + t._id}>{t.name}</Link>
             <Badge>
-              {active(list)
-                ? list.status
-                : list.close < today()
-                  ? "Expired"
-                  : list.status}
+              {list.paused
+                ? "Suspended"
+                : active(list)
+                  ? list.status
+                  : list.close < today()
+                    ? "Expired"
+                    : list.status}
             </Badge>
           </div>
           <p>{list.body}</p>
@@ -109,6 +113,13 @@ export function Market() {
           ) : (
             <>
               <FundingBar l={list} />
+              <p>
+                Round proposals are expressions of interest. Only a direct
+                equity offer transfers demo funds.
+              </p>
+              {me.role === "investor" && !list.paused && (
+                <Link path={"workspace/" + t._id}>Offer funds for equity</Link>
+              )}
               <p>
                 Minimum {fmt(list.min)} · Opens {date(list.open)}
               </p>
@@ -144,7 +155,7 @@ export function Market() {
             : "Track investment interest and commitments in USD."
         }
       >
-        {own && (
+        {own && !own.suspension && (
           <Edit
             primary
             kind={kind}
@@ -302,7 +313,7 @@ function Application({ a, l }) {
             Withdraw
           </Action>
         )}
-      {owner && !closed && (
+      {owner && !closed && !l.paused && (
         <>
           <div className="actions">
             {steps
@@ -341,6 +352,7 @@ function Application({ a, l }) {
 }
 function Meeting({ m }) {
   const d = useApp();
+  const paused = d.listings.find((l) => l._id === m.listing)?.paused;
   return (
     <div className="inset">
       <div className="spread">
@@ -362,24 +374,28 @@ function Meeting({ m }) {
           )}
           {m.owner === d.me._id && (
             <>
-              <Edit
-                title="Reschedule"
-                kind="meeting"
-                init={m}
-                data={{ id: m._id }}
-              >
-                Reschedule
-              </Edit>
-              {["Completed", "Cancelled"].map((status) => (
-                <Action
-                  key={status}
-                  kind="schedule"
-                  data={{ id: m._id, status }}
-                  confirm={"Mark as " + status + "?"}
+              {!paused && (
+                <Edit
+                  title="Reschedule"
+                  kind="meeting"
+                  init={m}
+                  data={{ id: m._id }}
                 >
-                  {status === "Completed" ? "Complete" : "Cancel"}
-                </Action>
-              ))}
+                  Reschedule
+                </Edit>
+              )}
+              {(paused ? ["Cancelled"] : ["Completed", "Cancelled"]).map(
+                (status) => (
+                  <Action
+                    key={status}
+                    kind="schedule"
+                    data={{ id: m._id, status }}
+                    confirm={"Mark as " + status + "?"}
+                  >
+                    {status === "Completed" ? "Complete" : "Cancel"}
+                  </Action>
+                ),
+              )}
             </>
           )}
         </div>

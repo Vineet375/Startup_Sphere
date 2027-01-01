@@ -301,4 +301,165 @@ test("Separate MERN instance", async (t) => {
     assert.equal((await a.state()).meetings[0].status, "Cancelled");
     assert.equal((await a.state()).teams[0], startup);
   });
+  await t.test(
+    "opt-in investor pages omit private fields and can be unpublished",
+    async () => {
+      const pub = "public/investors/investor";
+      await anon.request(pub, null, 404);
+      const details = (await i.state()).me.investor;
+      await i.do("investor", { ...details, publish: true });
+      const profile = await anon.request(pub);
+      assert.equal(profile.investor.org, details.org);
+      for (const secret of ["_id", "email", "hash", "phone", "wallet"])
+        assert(!(secret in profile));
+      await i.do("investor", details);
+      await anon.request(pub, null, 404);
+    },
+  );
+  await t.test(
+    "equity offers require consent, settle once and respect remaining equity",
+    async () => {
+      const offer = {
+        startup,
+        amount: 10000.55,
+        equity: 12.25,
+        body: "Pilot funding",
+      };
+      assert((await i.state()).wallet.cents > (await f.state()).wallet.cents);
+      await p.do("offer", offer, 403);
+      await i.do("offer", { ...offer, amount: 1000001 }, 400);
+      await i.do("offer", { ...offer, equity: 1.001 }, 400);
+      await i.do("offer", offer);
+      await i.do("offer", offer, 400);
+      const id = (await f.state()).offers[0]._id;
+      const decision = { startup, id, status: "Accepted" };
+      assert.equal((await m.state()).offers.length, 0);
+      await i.do("decideOffer", decision, 403);
+      await f.do("discuss", { startup, id });
+      const room = (await i.state()).rooms.find(
+        (x) => x.peer === users.founder,
+      );
+      assert.equal(
+        (await i.request("messages/" + room.id))[0].body,
+        offer.body,
+      );
+      const result = await Promise.allSettled([
+        f.do("decideOffer", decision),
+        f.do("decideOffer", decision),
+      ]);
+      assert.equal(result.filter((x) => x.status === "fulfilled").length, 1);
+      const investor = await i.state(),
+        founder = await f.state();
+      assert.equal(investor.wallet.cents, 98999945);
+      assert.equal(founder.wallet.cents, 6000055);
+      assert.equal(founder.wallet.entries.length, 1);
+      assert.equal(
+        founder.startups.find((t) => t._id === startup).allocated,
+        1225,
+      );
+      await i.do("offer", { ...offer, equity: 88 }, 400);
+      await i.do("offer", offer);
+      await i.do("decideOffer", {
+        startup,
+        id: (await i.state()).offers[0]._id,
+        status: "Withdrawn",
+      });
+      await i.do("offer", offer);
+      await f.do("decideOffer", {
+        startup,
+        id: (await f.state()).offers[0]._id,
+        status: "Declined",
+      });
+      assert.equal((await i.state()).wallet.cents, investor.wallet.cents);
+    },
+  );
+  await t.test(
+    "only the owner pays current employees once per month",
+    async () => {
+      const pay = {
+        startup,
+        user: users.applicant,
+        amount: 2500.25,
+        period: "2027-01",
+      };
+      await m.do("salary", pay, 403);
+      await f.do("salary", { ...pay, user: users.mentor }, 403);
+      await f.do("salary", { ...pay, amount: 1e7 }, 400);
+      await f.do("salary", pay);
+      await f.do("salary", pay, 400);
+      assert.equal((await a.state()).wallet.cents, 5250025);
+      assert.equal((await f.state()).wallet.cents, 5750030);
+      assert.equal((await admin.state()).wallet.entries.length, 0);
+    },
+  );
+  await t.test(
+    "private reports, suspension, fine and reinstatement",
+    async () => {
+      const report = { startup, category: "Spam", body: "Sample report" };
+      await i.do("offer", {
+        startup,
+        amount: 20,
+        equity: 1,
+        body: "Pending at suspension",
+      });
+      await f.do("report", report, 403);
+      await m.do("report", report);
+      await m.do("report", report, 400);
+      assert.equal((await f.state()).reports.length, 0);
+      const id = (await admin.state()).reports[0]._id;
+      const review = {
+        startup,
+        id,
+        reason: "Repeated spam",
+        resolution: "Suspend",
+        amount: 500,
+      };
+      await p.do("moderate", review, 403);
+      await admin.do("moderate", review);
+      assert.equal((await i.state()).offers[0].status, "Cancelled");
+      await admin.do("moderate", review, 403);
+      assert.equal(
+        (await a.state()).startups.find((x) => x._id === startup).suspension,
+        true,
+      );
+      await f.do(
+        "salary",
+        { startup, user: users.applicant, period: "2027-02", amount: 500 },
+        400,
+      );
+      await i.do(
+        "offer",
+        { startup, amount: 1000, body: "Hi", equity: 1 },
+        400,
+      );
+      await p.do("settle", { startup, id }, 403);
+      await f.do("settle", { startup, id, amount: 0 });
+      await f.do("settle", { startup, id }, 400);
+      assert.equal((await f.state()).wallet.cents, 5700030);
+      assert.equal((await m.state()).reports[0].status, "Paid");
+      await m.do("report", report);
+      const next = (await admin.state()).reports[0]._id;
+      await admin.do("moderate", { ...review, id: next });
+      await admin.do("waive", { startup, id: next });
+      for (const [resolution, status] of [
+        ["Warn", "Warning"],
+        ["Dismiss", "Dismissed"],
+      ]) {
+        await m.do("report", report);
+        const current = (await admin.state()).reports[0]._id;
+        await admin.do("moderate", {
+          startup,
+          id: current,
+          resolution,
+          reason: "Review completed",
+        });
+        assert.equal((await m.state()).reports[0].status, status);
+      }
+      assert.equal((await f.state()).wallet.cents, 5700030);
+      assert.equal(
+        (await f.state()).startups.find((x) => x._id === startup).suspension,
+        null,
+      );
+    },
+  );
 });

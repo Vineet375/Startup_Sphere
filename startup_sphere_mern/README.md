@@ -40,12 +40,22 @@ Use separate browser profiles or an incognito window for simultaneous sessions. 
 - Calendar times appear in the browser's local time zone. Funding and job deadlines use inclusive UTC dates. Funding amounts are commitments in USD. The app does not transfer money. Hiring activates team membership, and terminal hiring decisions cancel pending interviews.
 - Public self-registration excludes administrators. Admins can view status metadata for collaborations. Access to direct messages requires participation, including for administrators.
 
+## Demo economy and moderation
+
+Amounts are simulated USD. No payment or legal ownership transfer takes place. Existing and new investors start with $1,000,000. Other roles start with $50,000. Wallet balances and transactions are private to the account. The first transaction persists the balance in MongoDB.
+
+- Founders open My startup, invite teammates or hire applicants and pay each member once per calendar month from the founder's wallet. The pay month labels an immediate transfer.
+- Investors can edit their investment profile in My profile, pause directory enquiries or opt into a public link. The signed-out view excludes contact email, phone, account ID, wallet and private records. Only publish information you want anyone to read.
+- Direct offers start on the startup page. Sending a note allows the founder to open a conversation. An investor can withdraw a pending offer. Acceptance checks funds again and immediately transfers simulated funds for the requested portion of the original 100% founder share. Oversized competing offers expire. Round proposals remain expressions of interest with no transfer.
+- Reports go to Administration → Reports. Administrators may dismiss, warn or suspend with a simulated fine of up to $50,000. Suspension cancels pending offers and pauses hiring, investment and most startup edits. The owner can pay in My startup. An administrator can waive a fine if needed. Both actions restore access.
+
 ## Verify
 
 ```powershell
 npm.cmd test
 npm.cmd run build
 npm.cmd run test:browser
+npm.cmd run test:workflows
 ```
 
 Tests start temporary loopback replica sets and create synthetic records. The browser suite uses installed Chrome by default. For Edge, set BROWSER_CHANNEL to msedge. Browser checks capture local screenshots under .local/screens. Neither suite connects to the dev data or an external database.
@@ -60,7 +70,7 @@ After testing and committing your MERN changes on `codex/mern-workspace`, run
 git push origin codex/mern-workspace
 ```
 
-Check the deployed commit in [Vercel](https://vercel.com/nove-forge/startupsphere-mern/deployments) and [Render Events](https://dashboard.render.com/web/srv-dcogh74s728c73927ue0). [The liveness endpoint](https://startupsphere-mern.vercel.app/live) reports the mode. Expect `workspace` and a successful [database health check](https://startupsphere-mern.vercel.app/health) for a full release. A landing-only preview returns `landing` and disables the API with HTTP 503.
+Check the deployed commit in [Vercel](https://vercel.com/vineetz/startupsphere-mern/deployments) and [Render Events](https://dashboard.render.com/web/srv-dcogh74s728c73927ue0). [The liveness endpoint](https://startupsphere-mern.vercel.app/live) reports the mode. Expect `workspace` and a successful [database health check](https://startupsphere-mern.vercel.app/health) for a full release. A landing-only preview returns `landing` and disables the API with HTTP 503.
 
 Vercel forwards `/api/*`, `/health` and `/live` to Render using `vercel.json`. Keep the browser on the production frontend domain for cookie sessions. The Render root redirects there. If the frontend domain changes, update APP_ORIGIN on Render. If the API hostname changes, update the rewrite destinations. Keep API changes backward compatible while builds roll out. A free Render service can take a minute to wake after idle time.
 

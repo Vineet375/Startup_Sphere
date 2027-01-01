@@ -32,7 +32,10 @@ try {
   const landing = await browser.newPage({
     viewport: { width: 1366, height: 900 },
   });
-  landing.on('pageerror',err=>{console.log(err.message);errors.push(err.message)})
+  landing.on("pageerror", (err) => {
+    console.log(err.message);
+    errors.push(err.message);
+  });
   await landing.goto(app.origin);
   await landing
     .getByRole("heading", { name: /Take your idea/ })
@@ -59,7 +62,7 @@ try {
       .evaluateAll((nodes) =>
         nodes.map((x) => [x.hash, x.childNodes[1].textContent]),
       );
-    for (const width of [1366, 390]) {
+    for (const width of [1366, 1920, 1024, 390]) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
       for (const [path, name] of [
         ...nav,

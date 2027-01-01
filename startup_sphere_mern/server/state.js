@@ -1,4 +1,5 @@
 import { ensure } from "./db.js";
+import { finances } from "./exchange.js";
 export const belongs = (team, u) =>
   team.owner === u._id ||
   team.mentor === u._id ||
@@ -43,7 +44,14 @@ export async function state(s, u) {
           ],
         },
   );
-  const pitches = listsOpen(listings, u);
+  const suspended = new Set(
+    startups.filter((t) => t.suspension).map((t) => t._id),
+  );
+  for (const l of listings) if (suspended.has(l.startup)) l.paused = true;
+  const pitches = listsOpen(
+    listings.filter((x) => !x.paused),
+    u,
+  );
   const [files, ideas, reviews, tasks, activity, meetings, invites] =
     await Promise.all([
       s.list("files", {
@@ -82,6 +90,11 @@ export async function state(s, u) {
         last: t.last,
       });
     if (!teams.includes(t._id)) delete t.members;
+    delete t.offerVersion;
+    delete t.reportVersion;
+    delete t.lastPayment;
+    delete t.marketUpdated;
+    if (t.suspension && !admin && t.owner !== me) t.suspension = true;
     delete t.read;
     delete t.last;
     delete t.seq;
@@ -111,6 +124,7 @@ export async function state(s, u) {
   const { hash, ...profile } = u;
   return {
     me: profile,
+    ...(await finances(s, u)),
     collaborations,
     people,
     startups,
@@ -164,7 +178,8 @@ export async function download(s, u, key) {
         (f.listing
           ? f.user === u._id || t.owner === u._id
           : belongs(t, u) ||
-            (u.role === "investor" &&
+            (!t.suspension &&
+              u.role === "investor" &&
               f.share &&
               (
                 await s.list("listings", { startup: t._id, status: "Open" })

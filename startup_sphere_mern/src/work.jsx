@@ -32,6 +32,7 @@ import {
   Browse,
   go,
 } from "./ui";
+import { Equity, DealPanel, Reports } from "./exchange";
 import { scores } from "../forms";
 export function Profile() {
   const { me } = useApp();
@@ -75,6 +76,11 @@ export function Profile() {
             <h3>{me.investor?.org || "Publish your investment focus"}</h3>
             <p>{me.investor?.focus}</p>
             <p>{me.investor?.stages}</p>
+            {me.investor && (
+              <Link path={"investors/" + me.username}>
+                View investor profile
+              </Link>
+            )}
             <Edit
               kind="investor"
               init={me.investor}
@@ -90,8 +96,8 @@ export function Profile() {
   );
 }
 export function Admin() {
-  const { people, activity, startups, collaborations } = useApp();
-  const [tab, set] = useState("Startups");
+  const { people, activity, startups, collaborations, id } = useApp();
+  const [tab, set] = useState(id === "reports" ? "Reports" : "Startups");
   return (
     <>
       <Head
@@ -100,15 +106,27 @@ export function Admin() {
       />
       {
         <Tabs
-          options={["Startups", "Accounts", "Collaborations", "Activity"]}
+          options={[
+            "Startups",
+            "Reports",
+            "Accounts",
+            "Collaborations",
+            "Activity",
+          ]}
           value={tab}
           set={set}
         />
       }
-      {tab === "Startups" ? (
+      {tab === "Reports" ? (
+        <Reports />
+      ) : tab === "Startups" ? (
         <Browse items={startups}>
           {(t) => (
-            <Panel key={t._id} title={t.name} extra={<Badge>{t.status}</Badge>}>
+            <Panel
+              key={t._id}
+              title={t.name}
+              extra={<Badge>{t.suspension ? "Suspended" : t.status}</Badge>}
+            >
               <p>
                 {t.mentor
                   ? people.find((x) => x._id === t.mentor)?.name
@@ -183,9 +201,26 @@ export function Admin() {
 }
 export function Workspace() {
   const d = useApp(),
-    { me, startups, teams, id, invites } = d;
-  const t = startups.find((x) => x._id === id);
+    { me, startups, teams, invites } = d;
   const own = startups.find((x) => x.owner === me._id);
+  const mine = d.page === "mine",
+    id = mine ? own?._id : d.id;
+  const t = startups.find((x) => x._id === id);
+  if (mine && !own)
+    return (
+      <>
+        <Head
+          title="My startup"
+          desc="Create your startup to invite teammates, manage payroll and review offers."
+        />
+        <Panel title="Start with your company profile">
+          <p>
+            Your name, sector and pitch will appear in the startup directory.
+          </p>
+          <Edit kind="startup" title="Register startup" primary />
+        </Panel>
+      </>
+    );
   if (!t)
     return (
       <>
@@ -212,7 +247,11 @@ export function Workspace() {
               </p>
               <div className="actions">
                 {["acceptInvite", "declineInvite"].map((k, i) =>
-                  !i && x.needsCode ? (
+                  !i &&
+                  (x.expires <= new Date().toISOString() ||
+                    startups.find((t) => t._id === x.startup)?.suspension) ? (
+                    <Badge key={k}>Invitation unavailable</Badge>
+                  ) : !i && x.needsCode ? (
                     <Edit
                       key={k}
                       kind={k}
@@ -245,10 +284,17 @@ export function Workspace() {
             <a className="panel" key={x._id} href={"#workspace/" + x._id}>
               <div className="spread">
                 <Avatar p={x} size={52} />
-                <Badge>{teams.includes(x._id) ? "Workspace" : x.stage}</Badge>
+                <Badge>
+                  {x.suspension
+                    ? "Suspended"
+                    : teams.includes(x._id)
+                      ? "Workspace"
+                      : x.stage}
+                </Badge>
               </div>
               <h2>{x.name}</h2>
               <p>{x.tagline}</p>
+              <Equity t={x} />
               <div className="spread">
                 <small>{x.category}</small>
                 <ArrowRight />
@@ -265,7 +311,7 @@ export function Workspace() {
     <>
       <Link path="workspace">All startups</Link>
       <Head title={t.name} desc={t.tagline}>
-        {owner && (
+        {owner && !t.suspension && (
           <Edit kind="startup" init={t} title="Edit startup" data={{ id }}>
             Edit startup
           </Edit>
@@ -302,13 +348,21 @@ export function Workspace() {
               Mentor · {person(d, t.mentor).name}
             </Link>
           )}
-          <Link path={"network/" + t.owner}>Founder profile</Link>
+          {owner ? (
+            <Link path="profile">My profile</Link>
+          ) : (
+            <Link path={"network/" + t.owner}>Founder profile</Link>
+          )}
         </div>
       </Panel>
+      {d.wallet && <DealPanel t={t} />}
       {inside && (
         <Panel
           title="Team"
-          extra={owner && <Edit kind="invite" title="Invite" data={data} />}
+          extra={
+            owner &&
+            !t.suspension && <Edit kind="invite" title="Invite" data={data} />
+          }
         >
           <p>
             Invitees can join from Startups using the matching account email
@@ -323,14 +377,27 @@ export function Workspace() {
               </div>
               {owner && m.user !== me._id && (
                 <div className="actions">
-                  <Edit
-                    kind="position"
-                    init={m}
-                    title="Edit position"
-                    data={{ ...data, user: m.user }}
-                  >
-                    Edit
-                  </Edit>
+                  {!t.suspension && (
+                    <Edit
+                      kind="salary"
+                      init={{ period: today().slice(0, 7) }}
+                      data={{ ...data, user: m.user }}
+                      title={"Pay salary · " + person(d, m.user).name}
+                      primary
+                    >
+                      Pay salary
+                    </Edit>
+                  )}
+                  {!t.suspension && (
+                    <Edit
+                      kind="position"
+                      init={m}
+                      title="Edit position"
+                      data={{ ...data, user: m.user }}
+                    >
+                      Edit
+                    </Edit>
+                  )}
                   <Action
                     kind="remove"
                     confirm="Remove this team member?"
@@ -373,6 +440,7 @@ export function Workspace() {
         {d.listings
           .filter(
             (x) =>
+              !x.paused &&
               x.startup === id &&
               x.status === "Published" &&
               x.close >= today(),
@@ -390,7 +458,7 @@ export function Workspace() {
 }
 export function Documents({ t }) {
   const { files, me, teams } = useApp();
-  const owner = me._id === t.owner,
+  const owner = me._id === t.owner && !t.suspension,
     list = files.filter((x) => x.startup === t._id);
   if (!teams.includes(t._id) && !list.length) return null;
   return (
@@ -464,8 +532,8 @@ export function Ideas() {
       </Panel>
     );
   const data = { startup: t._id },
-    owner = me._id === t.owner,
-    reviewer = t.mentor === me._id || me.role === "admin",
+    owner = me._id === t.owner && !t.suspension,
+    reviewer = !t.suspension && (t.mentor === me._id || me.role === "admin"),
     filter = (x) => x.startup === t._id;
   const reviews = d.reviews.filter(filter);
   return (
@@ -488,6 +556,12 @@ export function Ideas() {
             ))}
         </select>
       </Head>
+      {t.suspension && (
+        <p>
+          Changes are paused while this startup is suspended.{" "}
+          <Link path={"workspace/" + t._id}>View startup</Link>
+        </p>
+      )}
       <div className="spread">
         <Tabs
           options={["Ideas", "Milestones", "Evaluations"]}

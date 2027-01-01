@@ -2,6 +2,9 @@ import React, { useEffect, useState, useCallback, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   LayoutDashboard,
+  Building2,
+  Landmark,
+  Banknote,
   Boxes,
   Lightbulb,
   Users,
@@ -30,8 +33,12 @@ import {
 import "@fontsource-variable/dm-sans";
 import "@fontsource-variable/manrope";
 import "./style.css";
+import "./experience.css";
+import { Investors, PublicInvestor, WalletPage } from "./exchange";
+import { Landing } from "./landing";
 import {
   api,
+  fmt,
   Context,
   Avatar,
   Brand,
@@ -58,12 +65,15 @@ import { Market } from "./market";
 import { Dashboard } from "./overview";
 const items = [
   ["home", "Overview", LayoutDashboard, Dashboard],
+  ["mine", "My startup", Building2, Workspace],
   ["workspace", "Startups", Boxes, Workspace],
   ["ideas", "Ideas & progress", Lightbulb, Ideas],
   ["network", "Network", Users, Network],
   ["messages", "Messages", MessageSquare, Messages],
   ["events", "Events", CalendarDays, Events],
-  ["funding", "Funding", Wallet, Market],
+  ["investors", "Investors", Landmark, Investors],
+  ["wallet", "Wallet", Wallet, WalletPage],
+  ["funding", "Funding", Banknote, Market],
   ["jobs", "Jobs", Briefcase, Market],
   ["admin", "Administration", Shield, Admin],
   ["profile", "My profile", Settings, Profile],
@@ -116,7 +126,11 @@ function SearchPage() {
     ...d.people.map((p) => [
       p.name,
       p.role + " " + (p.tags || ""),
-      "network/" + p._id,
+      p._id === d.me._id
+        ? "profile"
+        : p.investor
+          ? "investors/" + p.username
+          : "network/" + p._id,
     ]),
     ...d.startups.map((t) => [t.name, t.category, "workspace/" + t._id]),
     ...d.ideas.map((i) => [i.title, "Idea", "ideas/" + i.startup]),
@@ -158,96 +172,6 @@ function SearchPage() {
         )}
       </Panel>
     </>
-  );
-}
-function Landing({ preview = false }) {
-  const [role, set] = useState("Founder");
-  const choices = {
-    Founder: [
-      Lightbulb,
-      "Launch a startup",
-      "Bring your team, milestones, documents and funding rounds into one workspace.",
-    ],
-    Mentor: [
-      Compass,
-      "Review ideas",
-      "Give founders feedback, score proposals and follow their progress.",
-    ],
-    Investor: [
-      Wallet,
-      "Discover teams",
-      "Explore open rounds, request meetings through a connection and track commitments.",
-    ],
-    Applicant: [
-      Briefcase,
-      "Join a team",
-      "Find startup roles, share your work and keep track of interviews.",
-    ],
-  };
-  const [Icon, title, description] = choices[role];
-  return (
-    <main className="landing">
-      <header className="spread">
-        <Brand />
-        {preview ? (
-          <p role="status">Preview · Sign-in opens when setup is complete.</p>
-        ) : (
-          <div className="actions">
-            <a href="#login">Sign in</a>
-            <a className="primary" href="#register">
-              Get started <ArrowUpRight />
-            </a>
-          </div>
-        )}
-      </header>
-      <section className="launch">
-        <div>
-          <small>
-            <span className="liveDot" />
-            Startup incubation platform
-          </small>
-          <h1>
-            Take your idea
-            <br />
-            from <em>first pitch</em>
-            <br />
-            to first hire.
-          </h1>
-          <p>
-            Meet mentors, find funding and build your team in one shared
-            workspace.
-          </p>
-          {preview ? (
-            <button
-              className="primary"
-              onClick={() => document.getElementById("roles").scrollIntoView()}
-            >
-              Explore roles <ArrowRight />
-            </button>
-          ) : (
-            <a href="#register" className="primary">
-              Create your workspace <ArrowRight />
-            </a>
-          )}
-        </div>
-        <Art />
-      </section>
-      <section className="rolePreview" id="roles">
-        <div>
-          <h2>How will you use StartupSphere?</h2>
-          <Tabs options={Object.keys(choices)} value={role} set={set} />
-        </div>
-        <div className="line">
-          <span className="icon tint0">
-            <Icon />
-          </span>
-          <div>
-            <h2>{title}</h2>
-            <p>{description}</p>
-          </div>
-        </div>
-      </section>
-    </main>
   );
 }
 function Account({ path, id, refresh }) {
@@ -293,6 +217,12 @@ function Account({ path, id, refresh }) {
           ) : (
             <Form
               kind={kind}
+              init={
+                kind === "register" &&
+                ["founder", "mentor", "investor", "applicant"].includes(id)
+                  ? { role: id }
+                  : {}
+              }
               submitText={
                 {
                   login: "Sign in",
@@ -369,6 +299,11 @@ function App() {
     localStorage.setItem("sphere-theme", theme);
   }, [theme]);
   useEffect(() => {
+    if (down !== true) return;
+    const timer = setInterval(refresh, 8000);
+    return () => clearInterval(timer);
+  }, [down, refresh]);
+  useEffect(() => {
     refresh();
     const change = () => {
       setHash(location.hash);
@@ -440,13 +375,17 @@ function App() {
       throw e;
     }
   }
+  if (!data && path === "investors" && id)
+    return <PublicInvestor key={id} username={id} />;
   if (data === undefined && down === "preview") return <Landing preview />;
-  if (data === undefined && !path && !down) return <Landing />;
+  if (data === undefined && !path) return <Landing />;
   if (data === undefined)
     return (
       <main className="empty">
         {down ? (
-          <button onClick={refresh}>Unable to connect · Retry</button>
+          <button onClick={refresh}>
+            Waiting for the workspace… Retry now
+          </button>
         ) : (
           "Opening StartupSphere…"
         )}
@@ -454,11 +393,12 @@ function App() {
     );
   if (!data && !path) return <Landing />;
   if (!data)
-    return <Account key={path} path={path} id={id} refresh={refresh} />;
+    return <Account key={hash} path={path} id={id} refresh={refresh} />;
   const { me, alerts, rooms } = data;
   const visible = items.filter(
     ([key]) =>
       (key !== "admin" || me.role === "admin") &&
+      (key !== "mine" || me.role === "founder") &&
       (key !== "ideas" ||
         data.teams.length ||
         ["founder", "mentor"].includes(me.role)),
@@ -477,11 +417,23 @@ function App() {
       <Symbol />
       {name}
       {key === "messages" && unread > 0 && <strong>{unread}</strong>}
+      {key === "admin" && data.reports?.some((r) => r.status === "Open") && (
+        <strong>
+          {data.reports.filter((r) => r.status === "Open").length}
+        </strong>
+      )}
+      {key === "mine" && data.offers?.some((o) => o.status === "Pending") && (
+        <strong>
+          {data.offers.filter((o) => o.status === "Pending").length}
+        </strong>
+      )}
     </a>
   );
   return (
     <Context.Provider
       value={{
+        offers: [],
+        reports: [],
         ...data,
         id,
         page,
@@ -509,18 +461,31 @@ function App() {
             <nav>
               {visible
                 .filter((x) =>
-                  ["home", "workspace", "ideas", "admin"].includes(x[0]),
+                  [
+                    "home",
+                    "mine",
+                    "workspace",
+                    "ideas",
+                    "admin",
+                    "wallet",
+                  ].includes(x[0]),
                 )
                 .map(nav)}
             </nav>
             <small>Community</small>
             <nav>
               {visible
-                .filter((x) => ["network", "messages", "events"].includes(x[0]))
+                .filter((x) =>
+                  ["network", "investors", "messages", "events"].includes(x[0]),
+                )
                 .map(nav)}
             </nav>
             <small>Opportunities</small>
-            <nav>{items.slice(6, 8).map(nav)}</nav>
+            <nav>
+              {visible
+                .filter((x) => ["funding", "jobs"].includes(x[0]))
+                .map(nav)}
+            </nav>
           </div>
           <div className="railfoot">
             <a
@@ -565,6 +530,17 @@ function App() {
               <span>Search anything…</span>
               <kbd>Ctrl K</kbd>
             </button>
+            {data.wallet && (
+              <a
+                className="walletLink"
+                href="#wallet"
+                title="Demo wallet"
+                aria-label={"Demo wallet " + fmt(data.wallet.cents / 100)}
+              >
+                <Wallet />
+                {fmt(data.wallet.cents / 100)}
+              </a>
+            )}
             <button
               aria-label="Change theme"
               onClick={() => setTheme(theme === "light" ? "dark" : "light")}
@@ -581,7 +557,11 @@ function App() {
           </header>
           <main className="content">
             {down && <button onClick={refresh}>Connection lost · Retry</button>}
-            <Page key={me._id + page + "/" + (id || "")} />
+            {page === "wallet" && !data.wallet ? (
+              <button onClick={refresh}>Wallet is updating · Retry</button>
+            ) : (
+              <Page key={me._id + page + "/" + (id || "")} />
+            )}
           </main>
         </div>
         {info && <Modal info={info} />}

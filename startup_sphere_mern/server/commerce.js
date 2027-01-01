@@ -10,6 +10,8 @@ export async function commerce(
   if (["round", "job"].includes(action)) {
     const t = await s.get("startups", z.uuid().parse(b.startup));
     ensure(t.owner === me);
+    check(!t.suspension, "This startup is suspended.");
+    await s.set("startups", t._id, { marketUpdated: now() });
     const d = parse(action, b);
     if (key) {
       const old = await s.get("listings", key);
@@ -37,6 +39,14 @@ export async function commerce(
           (action === "meeting" ? z.uuid().parse(b.application) : key),
       );
   const l = await s.get("listings", applying ? key : a.listing);
+  const startup = await s.get("startups", l.startup);
+  if (
+    !(action === "progress" && b.status === "Withdrawn") &&
+    !(action === "schedule" && b.status === "Cancelled")
+  ) {
+    check(!startup.suspension, "This startup is suspended.");
+    await s.set("startups", startup._id, { marketUpdated: now() });
+  }
   const job = l.kind === "job",
     dest = job ? "jobs" : "funding",
     owner = l.owner === me;

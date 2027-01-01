@@ -81,8 +81,9 @@ export async function api(path, data, file) {
   return value;
 }
 export function Brand() {
+  const member = useApp()?.me;
   return (
-    <a className="brand" href="#home">
+    <a className="brand" href={member ? "#home" : "/"}>
       <img src="/mark.svg" alt="" />
       StartupSphere
     </a>
@@ -488,9 +489,42 @@ export function Modal({ info }) {
             <X />
           </button>
         </div>
+        {info.kind === "offer" && (
+          <p>
+            Sending an offer lets the founder open a private chat. Acceptance
+            transfers simulated USD and allocates equity. You can withdraw while
+            pending.
+          </p>
+        )}
+        {info.kind === "salary" && (
+          <p>
+            Pay this teammate from your demo wallet. You can send one salary per
+            person per month. Payments cannot be reversed.
+          </p>
+        )}
+        {info.kind === "moderate" && (
+          <p>
+            Suspension pauses business activity and cancels pending offers. Set
+            a demo fine of up to $50,000 for suspension only. Do not identify
+            the reporter in your reason.
+          </p>
+        )}
+        {info.kind === "report" && (
+          <p>
+            Only administrators can review your report and see who submitted it.
+          </p>
+        )}
         {info.content || (
           <Form
             {...info}
+            submitText={
+              {
+                salary: "Pay salary",
+                offer: "Send offer",
+                moderate: "Apply decision",
+                report: "Submit report",
+              }[info.kind]
+            }
             submit={async (data, file) => {
               await run(info.kind, { ...info.data, ...data }, file);
               modal(null);

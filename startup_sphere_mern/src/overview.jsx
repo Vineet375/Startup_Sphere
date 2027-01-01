@@ -50,16 +50,18 @@ export function Dashboard() {
     } = d;
   const team = startups.find((t) => t.owner === me._id),
     mine = tasks.filter((x) => !team || x.startup === team._id);
-  const rounds = listings.filter((x) => x.kind === "round"),
-    jobs = listings.filter((x) => x.kind === "job");
+  const rounds = listings.filter((x) => !x.paused && x.kind === "round"),
+    jobs = listings.filter((x) => !x.paused && x.kind === "job");
   const incoming = links.filter(
     (x) => x.to === me._id && x.status === "Pending",
   );
   const roles = {
     founder: [
-      team ? team.name + " · " + team.status : "Founder workspace",
+      team
+        ? team.name + " · " + (team.suspension ? "Suspended" : team.status)
+        : "Founder workspace",
       team ? "Open startup" : "Register startup",
-      "workspace/" + (team?._id || ""),
+      "mine",
       [
         [Lightbulb, "Ideas", ideas.length, "ideas"],
         [
@@ -124,8 +126,8 @@ export function Dashboard() {
     ],
     investor: [
       me.investor?.org || "Investor workspace",
-      "Explore rounds",
-      "funding",
+      "Explore startups",
+      "workspace",
       [
         [Boxes, "Startups", startups.length, "workspace"],
         [
@@ -211,7 +213,13 @@ export function Dashboard() {
   ]
     .filter((x) => new Date(x.start) > new Date())
     .sort((a, b) => a.start.localeCompare(b.start));
-  const opp = me.role === "applicant" ? jobs : rounds;
+  const opp = (me.role === "applicant" ? jobs : rounds).filter(
+    (l) =>
+      l.close >= today() &&
+      (l.kind === "job"
+        ? l.status === "Published"
+        : l.status === "Open" && l.open <= today()),
+  );
   const isMarket = ["investor", "applicant"].includes(me.role);
   return (
     <div className="overview">
